@@ -14,6 +14,49 @@ export type CertCanvasElementKind =
   | 'serial'
   | 'qr';
 
+export type CoreElementKey =
+  | 'right-logo'
+  | 'left-logo'
+  | 'header-title'
+  | 'stars'
+  | 'intro-line'
+  | 'recipient-name'
+  | 'body-before'
+  | 'recipient-role'
+  | 'body-after'
+  | 'closing-line'
+  | 'signer'
+  | 'stamp'
+  | 'serial'
+  | 'qr';
+
+export interface CoreBlockStyleOverride {
+  dxPercent?: number; // -45..45 relative to natural anchor
+  dyPercent?: number; // -45..45 relative to natural anchor
+  scale?: number; // 0.5..2.2
+  widthPercent?: number; // optional explicit width box %
+  fontSizePx?: number;
+  fontId?: CvFontId;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: 'right' | 'center' | 'left';
+  rotationDeg?: number;
+  locked?: boolean;
+  zIndex?: number;
+  opacity?: number; // 0.1..1
+  frameBorder?: boolean;
+  frameColor?: string;
+  textOverride?: string;
+  imageDataUrl?: string;
+  hidden?: boolean;
+}
+
+export type CertSelectionTarget =
+  | { source: 'core'; key: CoreElementKey }
+  | { source: 'free'; id: string };
+
 export interface CertCanvasElement {
   id: string;
   kind: CertCanvasElementKind;
@@ -32,6 +75,9 @@ export interface CertCanvasElement {
   rotationDeg: number;
   locked: boolean;
   zIndex: number;
+  opacity?: number;
+  frameBorder?: boolean;
+  frameColor?: string;
   imageDataUrl?: string;
 }
 
@@ -62,9 +108,13 @@ export interface CertTemplateVisualStyle {
 export interface CertificateTemplateDef {
   id: string;
   name: string;
+  description?: string;
   kind: CertificateKind;
   isDefaultOfficial?: boolean;
   isCustomSaved?: boolean;
+  isBlankCustom?: boolean;
+  backgroundColor?: string;
+  backgroundImageDataUrl?: string;
   headerTitle: string;
   subtitle?: string;
   introLine: string;
@@ -81,6 +131,7 @@ export interface CertificateTemplateDef {
   leftLogoDataUrl?: string;
   style: CertTemplateVisualStyle;
   defaultElements: CertCanvasElement[];
+  coreBlocks?: Partial<Record<CoreElementKey, CoreBlockStyleOverride>>;
 }
 
 export interface CertRecipientRow {
@@ -88,12 +139,15 @@ export interface CertRecipientRow {
   serial: string;
   fullName: string;
   roleOrCourse: string;
+  branch?: string;
   grade: string;
   dateStr: string;
   phone: string;
+  notes?: string;
   status: 'valid' | 'incomplete';
   issues: string[];
   perCardElementsOverride?: CertCanvasElement[];
+  perCardCoreBlocksOverride?: Partial<Record<CoreElementKey, CoreBlockStyleOverride>>;
   perCardTitleOverride?: string;
   perCardIntroOverride?: string;
 }
@@ -108,6 +162,37 @@ export interface CertBatchRegistryEntry {
   names: string[];
   recipients: CertRecipientRow[];
 }
+
+export type CertWorkflowStep = 1 | 2 | 3 | 4 | 5;
+
+export interface CertWorkflowSnapshot {
+  savedAt: string;
+  step: CertWorkflowStep;
+  template: CertificateTemplateDef;
+  elements: CertCanvasElement[];
+  recipients: CertRecipientRow[];
+  completedSteps: CertWorkflowStep[];
+  showQrOnCard: boolean;
+  customSignatureUrl: string;
+  customStampUrl: string;
+}
+
+export const CORE_ELEMENT_LABELS: Record<CoreElementKey, string> = {
+  'right-logo': 'الشعار الأيمن (مديرية الشباب والرياضة)',
+  'left-logo': 'الشعار الأيسر (مركز التأهيل والتخاطب)',
+  'header-title': 'العنوان الرئيسي',
+  stars: 'شريط النجوم',
+  'intro-line': 'الجملة الافتتاحية',
+  'recipient-name': 'اسم الشخص الكامل',
+  'body-before': 'جهة العمل / البرنامج',
+  'recipient-role': 'الوظيفة والتاريخ',
+  'body-after': 'إطار التعاون والفقرة الختامية',
+  'closing-line': 'عبارة التحية والختام',
+  signer: 'التوقيع والموقّع الرسمي',
+  stamp: 'الختم الرسمي المعتمد',
+  serial: 'الرقم التسلسلي الموثق',
+  qr: 'رمز التحقق QR Code',
+};
 
 export const READY_STATEMENT_TEXT_LIBRARY: {
   id: string;
@@ -136,6 +221,6 @@ export const READY_STATEMENT_TEXT_LIBRARY: {
     id: 'stmt-official-beheira',
     label: 'النص الرسمي — مديرية الشباب والرياضة بالبحيرة',
     templateText:
-      'تتشرف مديرية الشباب والرياضة بمحافظة البحيرة بأن تفيد بأن السيد / [الاسم الكامل] يعمل بمركز التأهيل والتخاطب لذوي القدرات والهمم التابع لمركز شباب الإعدادية بوظيفة: [الوظيفة / الدورة] تاريخ بداية العمل: [التاريخ] حتى تاريخه.',
+      'تتشرف مديرية الشباب والرياضة بمحافظة البحيرة بأن تفيد بأن:',
   },
 ];

@@ -127,6 +127,11 @@
     margin: 0;
   }
 
+  body.print-landscape-certs .a4-sheet-wrapper,
+  body.print-landscape-certs .a4-sheet {
+    display: none !important;
+  }
+
   body.print-landscape-certs .cert-print-batch-stage {
     position: static !important;
     left: auto !important;

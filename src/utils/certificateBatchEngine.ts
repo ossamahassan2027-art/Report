@@ -10,17 +10,27 @@ import {
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
+import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import * as XLSX from 'xlsx';
 import {
   CertBatchRegistryEntry,
   CertificateKind,
   CertificateTemplateDef,
   CertRecipientRow,
+  CertWorkflowSnapshot,
 } from '../types/certificates';
 import { normalizeArabicTextStrict } from './cvSmartSuite';
 
+if (typeof pdfWorkerUrl === 'string' && pdfWorkerUrl.length > 0) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+}
+
 const LS_CUSTOM_CERT_TEMPLATES_KEY = 'shamel_custom_cert_templates_v1';
 const LS_CERT_BATCH_REGISTRY_KEY = 'shamel_cert_batch_registry_v1';
+const LS_CERT_FAVORITE_IDS_KEY = 'shamel_cert_favorite_ids_v1';
+const LS_CERT_WORKFLOW_SNAPSHOT_KEY = 'shamel_cert_workflow_snapshot_v2';
 
 export function validateRecipientRow(row: CertRecipientRow): CertRecipientRow {
   const issues: string[] = [];
@@ -143,18 +153,33 @@ export async function parseRecipientsFromExcelFile(
         'WhatsApp',
         'phone',
       ]);
+      const branch = pickCellValue(rec, [
+        'الفرع',
+        'فرع',
+        'مركز شباب',
+        'المركز التابع',
+        'Branch',
+        'branch',
+      ]);
+      const notes = pickCellValue(rec, ['ملاحظات', 'ملاحظة', 'Notes', 'notes']);
       const serial =
-        pickCellValue(rec, ['الرقم التسلسلي', 'Serial', 'serial']) ||
-        `CERT-2026-${String(idx + 1).padStart(3, '0')}`;
+        pickCellValue(rec, [
+          'رقم الشهادة',
+          'الرقم التسلسلي',
+          'Serial',
+          'serial',
+        ]) || `CERT-2026-${String(idx + 1).padStart(3, '0')}`;
 
       return validateRecipientRow({
         id: `rec-xl-${Date.now()}-${idx}`,
         serial,
         fullName,
         roleOrCourse,
+        branch,
         grade,
         dateStr,
         phone,
+        notes,
         status: 'valid',
         issues: [],
       });
@@ -167,6 +192,47 @@ export async function parseRecipientsFromExcelFile(
     );
 
   return mapped;
+}
+
+export async function parseRecipientsFromAnyFile(
+  file: File,
+  fallbackRole = 'أخصائي تأهيل وتخاطب',
+  fallbackDate = '2026/05/01'
+): Promise<CertRecipientRow[]> {
+  const lower = file.name.toLowerCase();
+  if (/\.(xlsx|xls|csv)$/i.test(lower)) {
+    return parseRecipientsFromExcelFile(file, fallbackRole, fallbackDate);
+  }
+  if (lower.endsWith('.docx')) {
+    const buf = await file.arrayBuffer();
+    const res = await mammoth.extractRawText({ arrayBuffer: buf });
+    return parseRecipientsFromSmartText(res.value || '', fallbackRole, fallbackDate);
+  }
+  if (lower.endsWith('.pdf')) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+    const chunks: string[] = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const pageLines = tc.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ');
+      chunks.push(pageLines);
+    }
+    return parseRecipientsFromSmartText(
+      chunks.join('\n'),
+      fallbackRole,
+      fallbackDate
+    );
+  }
+  if (lower.endsWith('.txt') || lower.endsWith('.md') || file.type === 'text/plain') {
+    const text = await file.text();
+    return parseRecipientsFromSmartText(text, fallbackRole, fallbackDate);
+  }
+  throw new Error(
+    'صيغة الملف غير مدعومة للاستيراد. الصيغ المدعومة: Excel (.xlsx/.csv)، Word (.docx)، PDF، أو نص (.txt).'
+  );
 }
 
 export function parseRecipientsFromSmartText(
@@ -220,16 +286,22 @@ export function parseRecipientsFromSmartText(
 
       const fullName = parts[0] || working.trim();
       const roleOrCourse = parts[1] || fallbackRole;
-      const grade = parts[2] || 'امتياز';
+      const thirdPart = parts[2] || '';
+      const isGradeLike = /^(?:امتياز|ممتاز|جيد\s*جداً?|جيد|مقبول|ناجح)$/i.test(thirdPart);
+      const grade = isGradeLike ? thirdPart : 'امتياز';
+      const branch = !isGradeLike && thirdPart ? thirdPart : parts[4] || '';
+      const notes = parts[3] || '';
 
       return validateRecipientRow({
         id: `rec-txt-${Date.now()}-${idx}`,
         serial,
         fullName,
         roleOrCourse,
+        branch,
         grade,
         dateStr,
         phone,
+        notes,
         status: 'valid',
         issues: [],
       });
@@ -255,6 +327,99 @@ export function smartFixRecipientNames(
       grade: cleanedGrade,
     });
   });
+}
+
+export function smartAutoFixBatch(
+  rows: CertRecipientRow[],
+  fallbackDate = '2026/05/01',
+  fallbackRole = 'أخصائي تأهيل وتخاطب'
+): {
+  rows: CertRecipientRow[];
+  fixedCount: number;
+  duplicateCount: number;
+} {
+  let fixedCount = 0;
+  let duplicateCount = 0;
+  const seenNames = new Map<string, number>();
+
+  const next = rows.map((row, idx) => {
+    const origName = row.fullName;
+    const cleanedName = normalizeArabicTextStrict(
+      (row.fullName || '')
+        .replace(/[^\u0600-\u06FFa-zA-Z\s/]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    );
+    const cleanedRole =
+      normalizeArabicTextStrict((row.roleOrCourse || '').trim()) || fallbackRole;
+    const cleanedGrade =
+      normalizeArabicTextStrict((row.grade || '').trim()) || 'امتياز';
+    const cleanedDate = (row.dateStr || '').trim() || fallbackDate;
+    const serial = (row.serial || '').trim() || `CERT-2026-${String(idx + 1).padStart(3, '0')}`;
+
+    const normKey = cleanedName.toLowerCase();
+    let notes = row.notes || '';
+    if (normKey) {
+      const prevCount = seenNames.get(normKey) || 0;
+      seenNames.set(normKey, prevCount + 1);
+      if (prevCount >= 1) {
+        duplicateCount++;
+        if (!notes.includes('مكرر')) {
+          notes = notes ? `${notes} · اسم مكرر` : '⚠️ اسم مكرر';
+        }
+      }
+    }
+
+    if (
+      cleanedName !== origName ||
+      cleanedRole !== row.roleOrCourse ||
+      cleanedGrade !== row.grade ||
+      cleanedDate !== row.dateStr ||
+      serial !== row.serial
+    ) {
+      fixedCount++;
+    }
+
+    return validateRecipientRow({
+      ...row,
+      fullName: cleanedName,
+      roleOrCourse: cleanedRole,
+      grade: cleanedGrade,
+      dateStr: cleanedDate,
+      serial,
+      notes,
+    });
+  });
+
+  return { rows: next, fixedCount, duplicateCount };
+}
+
+export function unifyBatchDates(
+  rows: CertRecipientRow[],
+  dateStr: string
+): CertRecipientRow[] {
+  const clean = dateStr.trim();
+  if (!clean) return rows;
+  return rows.map((row) =>
+    validateRecipientRow({
+      ...row,
+      dateStr: clean,
+    })
+  );
+}
+
+export function unifyBatchGrades(
+  rows: CertRecipientRow[],
+  grade: string
+): CertRecipientRow[] {
+  const clean = grade.trim();
+  if (!clean) return rows;
+  return rows.map((row) =>
+    validateRecipientRow({
+      ...row,
+      grade: clean,
+    })
+  );
 }
 
 export function assignBatchSerials(
@@ -285,6 +450,41 @@ function sanitizeFilenameSegment(raw: string): string {
     .replace(/[\\/:*?"<>|]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export async function exportSingleCertificateFile(
+  cardElement: HTMLElement,
+  recipient: CertRecipientRow,
+  kind: CertificateKind,
+  format: 'pdf' | 'png'
+): Promise<string> {
+  const prefix = kind === 'statement' ? 'إفادة' : 'شهادة';
+  const baseName = `${prefix} - ${sanitizeFilenameSegment(recipient.fullName)}`;
+
+  const dataUrl = await toPng(cardElement, {
+    pixelRatio: format === 'png' ? 3.125 : 2.5, // 300 DPI for A4 Landscape (3509x2481px)
+    backgroundColor: '#ffffff',
+    cacheBust: true,
+  });
+
+  if (format === 'png') {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const filename = `${baseName}-300DPI.png`;
+    triggerBlobDownload(blob, filename);
+    return filename;
+  }
+
+  const pdf = new jsPDF({
+    orientation: 'landscape',
+    unit: 'px',
+    format: [1123, 794],
+    hotfixes: ['px_scaling'],
+  });
+  pdf.addImage(dataUrl, 'PNG', 0, 0, 1123, 794);
+  const filename = `${baseName}.pdf`;
+  pdf.save(filename);
+  return filename;
 }
 
 export async function exportBatchSinglePdf(
@@ -368,7 +568,7 @@ export async function exportBatchPngsZip(
 
   for (const item of items) {
     const dataUrl = await toPng(item.el, {
-      pixelRatio: 2.2,
+      pixelRatio: 3.125, // High-resolution 300 DPI A4 Landscape PNG
       backgroundColor: '#ffffff',
       cacheBust: true,
     });
@@ -451,7 +651,10 @@ export async function exportBatchWordDocx(
         spacing: { after: 140 },
         children: [
           new TextRun({
-            text: `الأستاذ / ${rec.fullName}`,
+            text:
+              template.kind === 'statement'
+                ? `السيد / ${rec.fullName}`
+                : `الأستاذ / ${rec.fullName}`,
             bold: true,
             size: 34,
             color: '000000',
@@ -465,14 +668,21 @@ export async function exportBatchWordDocx(
         spacing: { after: 120 },
         children: [
           new TextRun({
-            text: `${template.bodyParagraphBeforeName}  `,
+            text: `${template.bodyParagraphBeforeName}${
+              rec.branch ? ` — التابع لمركز شباب ${rec.branch}` : ''
+            }  `,
             bold: true,
             size: 24,
             color: 'B71C1C',
             rightToLeft: true,
           }),
           new TextRun({
-            text: `بوظيفة / برنامج: ${rec.roleOrCourse}  |  التقدير: ${rec.grade}  |  تاريخ: ${rec.dateStr}`,
+            text:
+              template.kind === 'statement'
+                ? `بوظيفة: ${rec.roleOrCourse}  |  تاريخ بداية العمل: ${rec.dateStr}${
+                    (rec.dateStr || '').includes('حتى') ? '' : ' حتى تاريخه'
+                  }`
+                : `بوظيفة / برنامج: ${rec.roleOrCourse}  |  التقدير: ${rec.grade}  |  تاريخ: ${rec.dateStr}`,
             bold: true,
             size: 24,
             color: '000000',
@@ -618,4 +828,41 @@ export function appendCertBatchRegistryEntry(
     // ignore quota errors
   }
   return next;
+}
+
+export function loadCertFavoriteIds(): string[] {
+  try {
+    const raw = localStorage.getItem(LS_CERT_FAVORITE_IDS_KEY);
+    if (!raw) return ['stmt-official-beheira'];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : ['stmt-official-beheira'];
+  } catch {
+    return ['stmt-official-beheira'];
+  }
+}
+
+export function saveCertFavoriteIds(ids: string[]): void {
+  try {
+    localStorage.setItem(LS_CERT_FAVORITE_IDS_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore quota
+  }
+}
+
+export function loadCertWorkflowSnapshot(): CertWorkflowSnapshot | null {
+  try {
+    const raw = localStorage.getItem(LS_CERT_WORKFLOW_SNAPSHOT_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as CertWorkflowSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCertWorkflowSnapshot(snap: CertWorkflowSnapshot): void {
+  try {
+    localStorage.setItem(LS_CERT_WORKFLOW_SNAPSHOT_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore quota
+  }
 }
