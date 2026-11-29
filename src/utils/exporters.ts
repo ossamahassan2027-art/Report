@@ -12,6 +12,8 @@ import {
   WidthType,
 } from 'docx';
 import * as XLSX from 'xlsx';
+import { safeToJpeg, safeToPng } from './safeHtmlToImage';
+import { jsPDF } from 'jspdf';
 import {
   ACCENT_THEMES,
   AccentTheme,
@@ -30,6 +32,32 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function triggerDataUrlDownload(dataUrl: string, filename: string) {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export function sanitizeReportFilename(value: string): string {
+  return (value || '')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildReportFileBase(childName: string, reportDate: string): string {
+  const cleanName = sanitizeReportFilename(childName) || 'تقرير';
+  const cleanDate = sanitizeReportFilename(reportDate) || new Date().toISOString().slice(0, 10);
+  return `${cleanName} - ${cleanDate}`;
 }
 
 export async function exportReportToWord(
@@ -611,3 +639,230 @@ export function exportReportToExcel(
   const safeName = data.childName.trim().replace(/\s+/g, '-') || 'report';
   triggerBlobDownload(blob, `تقرير-${safeName}-${language}.xlsx`);
 }
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+export async function exportReportToPdf(
+  nodes: HTMLElement[],
+  childName: string,
+  reportDate: string,
+  onProgress?: (pct: number, label: string) => void,
+  quality: 'normal' | 'high' = 'high'
+): Promise<void> {
+  const validNodes = nodes.filter(Boolean);
+  if (validNodes.length === 0) {
+    throw new Error('لا توجد صفحات متاحة للتصدير.');
+  }
+  onProgress?.(10, 'جاري تجهيز الخطوط والصفحات... 10%');
+  await document.fonts.ready;
+  await yieldToUi();
+
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pixelRatio = quality === 'normal' ? 1.35 : 1.95;
+  const jpegQuality = quality === 'normal' ? 0.8 : 0.92;
+
+  for (let i = 0; i < validNodes.length; i++) {
+    const node = validNodes[i];
+    const pct = Math.min(90, Math.round(15 + ((i + 0.4) / validNodes.length) * 70));
+    onProgress?.(pct, `جاري تصدير PDF... ${pct}%`);
+    await yieldToUi();
+
+    const jpegUrl = await safeToJpeg(node, {
+      width: 794,
+      height: Math.max(1123, node.scrollHeight),
+      pixelRatio,
+      quality: jpegQuality,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+      style: {
+        transform: 'none',
+        margin: '0',
+      },
+    });
+
+    if (i > 0) pdf.addPage();
+    pdf.addImage(jpegUrl, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+  }
+
+  onProgress?.(95, 'جاري حفظ ملف PDF... 95%');
+  await yieldToUi();
+  const base = buildReportFileBase(childName, reportDate);
+  pdf.save(`${base}.pdf`);
+  onProgress?.(100, 'تم تصدير ملف PDF بنجاح 100%');
+}
+
+export async function exportReportToImage(
+  nodes: HTMLElement[],
+  childName: string,
+  reportDate: string,
+  format: 'png' | 'jpg',
+  onProgress?: (pct: number, label: string) => void,
+  quality: 'normal' | 'high' = 'high'
+): Promise<void> {
+  const validNodes = nodes.filter(Boolean);
+  if (validNodes.length === 0) {
+    throw new Error('لا توجد معاينة متاحة لتصدير الصورة.');
+  }
+  onProgress?.(10, `جاري تحضير الصورة (${format.toUpperCase()})... 10%`);
+  await document.fonts.ready;
+  await yieldToUi();
+
+  const pixelRatio =
+    quality === 'normal' ? (format === 'png' ? 1.5 : 1.35) : format === 'png' ? 2.4 : 2.1;
+  const jpegQuality = quality === 'normal' ? 0.8 : 0.93;
+
+  const capture = async (node: HTMLElement) => {
+    const opts = {
+      width: 794,
+      height: Math.max(1123, node.scrollHeight),
+      pixelRatio,
+      quality: jpegQuality,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+      style: {
+        transform: 'none',
+        margin: '0',
+      },
+    };
+    return format === 'png' ? safeToPng(node, opts) : safeToJpeg(node, opts);
+  };
+
+  const base = buildReportFileBase(childName, reportDate);
+
+  if (validNodes.length === 1) {
+    onProgress?.(55, `جاري إنشاء الصورة... 55%`);
+    await yieldToUi();
+    const dataUrl = await capture(validNodes[0]);
+    onProgress?.(92, `جاري تنزيل الصورة... 92%`);
+    triggerDataUrlDownload(dataUrl, `${base}.${format}`);
+    onProgress?.(100, `تم تصدير الصورة بنجاح 100%`);
+    return;
+  }
+
+  const urls: string[] = [];
+  for (let i = 0; i < validNodes.length; i++) {
+    const pct = Math.round(25 + (i / validNodes.length) * 50);
+    onProgress?.(pct, `جاري تصوير الصفحة ${i + 1} من ${validNodes.length}... ${pct}%`);
+    await yieldToUi();
+    urls.push(await capture(validNodes[i]));
+  }
+
+  onProgress?.(82, 'جاري دمج الصفحات في صورة واحدة... 82%');
+  await yieldToUi();
+  const imgs = await Promise.all(urls.map(loadHtmlImage));
+  const gap = 32;
+  const totalHeight = imgs.reduce((acc, im) => acc + im.height, 0) + gap * (imgs.length - 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = imgs[0].width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('تعذر إنشاء لوحة الصورة.');
+  ctx.fillStyle = '#EAE6DD';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let offsetY = 0;
+  for (const im of imgs) {
+    ctx.drawImage(im, 0, offsetY);
+    offsetY += im.height + gap;
+  }
+  const finalUrl =
+    format === 'png'
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', jpegQuality);
+  onProgress?.(96, 'جاري تنزيل الصورة... 96%');
+  triggerDataUrlDownload(finalUrl, `${base}.${format}`);
+  onProgress?.(100, 'تم تصدير الصورة بنجاح 100%');
+}
+
+export async function exportReportStandaloneHtml(
+  nodes: HTMLElement[],
+  docTitle: string,
+  childName: string,
+  reportDate: string,
+  onProgress?: (pct: number, label: string) => void,
+  quality: 'normal' | 'high' = 'high'
+): Promise<void> {
+  const validNodes = nodes.filter(Boolean);
+  if (validNodes.length === 0) {
+    throw new Error('لا توجد صفحات متاحة لتصدير ملف HTML.');
+  }
+  onProgress?.(10, 'جاري تجهيز ملف HTML المستقل... 10%');
+  await document.fonts.ready;
+  await yieldToUi();
+
+  const pixelRatio = quality === 'normal' ? 1.4 : 2;
+  const jpegQuality = quality === 'normal' ? 0.82 : 0.92;
+
+  const imgTags: string[] = [];
+  for (let i = 0; i < validNodes.length; i++) {
+    const pct = Math.round(20 + ((i + 0.5) / validNodes.length) * 65);
+    onProgress?.(pct, `جاري تضمين صفحة ${i + 1} من ${validNodes.length}... ${pct}%`);
+    await yieldToUi();
+    const dataUrl = await safeToJpeg(validNodes[i], {
+      width: 794,
+      height: Math.max(1123, validNodes[i].scrollHeight),
+      pixelRatio,
+      quality: jpegQuality,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+      style: {
+        transform: 'none',
+        margin: '0',
+      },
+    });
+    imgTags.push(
+      `<section class="sheet-wrap"><img src="${dataUrl}" alt="صفحة ${i + 1}" /></section>`
+    );
+  }
+
+  onProgress?.(92, 'جاري بناء ملف HTML للعمل بدون إنترنت... 92%');
+  await yieldToUi();
+  const safeTitle = (docTitle || 'تقرير رسمي').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 12px; background: #E2E8F0; font-family: Tahoma, Arial, sans-serif; color: #0F172A; }
+    .toolbar { max-width: 794px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #0F172A; color: #fff; padding: 12px 16px; border-radius: 10px; }
+    .btn { background: #2563EB; color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; }
+    .sheet-wrap { width: 210mm; max-width: 100%; margin: 0 auto 20px; background: #fff; box-shadow: 0 12px 28px rgba(15,23,42,0.18); page-break-after: always; }
+    .sheet-wrap:last-child { page-break-after: auto; }
+    .sheet-wrap img { display: block; width: 100%; height: auto; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet-wrap { margin: 0; box-shadow: none; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div><strong>${safeTitle}</strong> — نسخة مستقلة تعمل بدون إنترنت</div>
+    <button class="btn" onclick="window.print()">طباعة / حفظ PDF</button>
+  </div>
+  ${imgTags.join('\n  ')}
+</body>
+</html>`;
+
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const base = buildReportFileBase(childName, reportDate);
+  triggerBlobDownload(blob, `${base}.html`);
+  onProgress?.(100, 'تم تصدير ملف HTML المستقل بنجاح 100%');
+}
+

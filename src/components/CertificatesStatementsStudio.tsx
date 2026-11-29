@@ -13,11 +13,13 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  Globe,
   History,
   ImagePlus,
   LayoutGrid,
   Lock,
   MessageCircle,
+  Paperclip,
   PenTool,
   Plus,
   Printer,
@@ -57,6 +59,7 @@ import {
   CORE_ELEMENT_LABELS,
   CoreBlockStyleOverride,
   CoreElementKey,
+  ImportedLogosConfig,
   READY_STATEMENT_TEXT_LIBRARY,
 } from '../types/certificates';
 import {
@@ -64,11 +67,14 @@ import {
   assignBatchSerials,
   buildWhatsAppMessageText,
   buildWhatsAppUrl,
+  exportBatchExcel,
   exportBatchPngsZip,
   exportBatchSinglePdf,
+  exportBatchStandaloneHtml,
   exportBatchWordDocx,
   exportBatchZipPdfs,
   exportSingleCertificateFile,
+  formatRecipientDisplayName,
   loadCertBatchRegistry,
   loadCertFavoriteIds,
   loadCertWorkflowSnapshot,
@@ -86,14 +92,24 @@ import {
   validateRecipientsBatch,
 } from '../utils/certificateBatchEngine';
 import { normalizeArabicTextStrict } from '../utils/cvSmartSuite';
+import {
+  loadImportedLogos,
+  LOGOS_CHANGED_EVENT,
+} from '../utils/logosAndAttachments';
 import { copyTextToClipboard } from '../utils/storageAndBackup';
+import { AttachmentsManagerModal } from './AttachmentsManagerModal';
 import {
   buildCoreBlockDraft,
   buildFreeElementDraft,
   CertificateElementModal,
   UnifiedModalDraft,
 } from './CertificateElementModal';
+import { ImportLogosModal } from './ImportLogosModal';
 import { OfficialCertificateCanvas } from './OfficialCertificateCanvas';
+import {
+  SmartImageEnhancerModal,
+  SmartImageEnhancerTarget,
+} from './SmartImageEnhancerModal';
 import { TemplateCreatorModal } from './TemplateCreatorModal';
 
 interface CertificatesStatementsStudioProps {
@@ -211,15 +227,55 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
   const [customStampUrl, setCustomStampUrl] = useState<string>('');
   const [saveTemplateName, setSaveTemplateName] = useState<string>('');
   const [editThisCardOnly, setEditThisCardOnly] = useState<boolean>(false);
+  const [templateLayoutLocked, setTemplateLayoutLocked] = useState<boolean>(true);
   const [batchBusyLabel, setBatchBusyLabel] = useState<string>('');
+  const [batchProgress, setBatchProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
+  const [exportErrorBanner, setExportErrorBanner] = useState<string>('');
+
+  // Imported Persistent Logos (Right + Left) + Attachments + Local Smart Image Enhancer
+  const [importedLogos, setImportedLogos] = useState<ImportedLogosConfig>(() =>
+    loadImportedLogos()
+  );
+  const [importLogosModalOpen, setImportLogosModalOpen] = useState<boolean>(false);
+  const [attachmentsModalOpen, setAttachmentsModalOpen] = useState<boolean>(false);
+  const [enhancerState, setEnhancerState] = useState<{
+    open: boolean;
+    target: SmartImageEnhancerTarget | null;
+    onSave?: (enhancedUrl: string, originalUrl: string) => void;
+    onRestore?: (originalUrl: string) => void;
+  }>({ open: false, target: null });
+  const [savedOriginalBgUrl, setSavedOriginalBgUrl] = useState<string>('');
+
   const [lastExportSummary, setLastExportSummary] = useState<{
-    mode: 'single-pdf' | 'zip-pdfs' | 'zip-pngs' | 'word' | 'single-card-pdf' | 'single-card-png';
+    mode:
+      | 'single-pdf'
+      | 'single-html'
+      | 'zip-pdfs'
+      | 'zip-pngs'
+      | 'word'
+      | 'excel'
+      | 'single-card-pdf'
+      | 'single-card-png'
+      | 'single-card-jpg';
     label: string;
   } | null>(null);
   const [showWhatsAppPanel, setShowWhatsAppPanel] = useState<boolean>(false);
   const [registryList, setRegistryList] = useState<CertBatchRegistryEntry[]>(() =>
     loadCertBatchRegistry()
   );
+
+  useEffect(() => {
+    const syncLogos = () => setImportedLogos(loadImportedLogos());
+    window.addEventListener(LOGOS_CHANGED_EVENT, syncLogos);
+    window.addEventListener('storage', syncLogos);
+    return () => {
+      window.removeEventListener(LOGOS_CHANGED_EVENT, syncLogos);
+      window.removeEventListener('storage', syncLogos);
+    };
+  }, []);
 
   // Preview Scaling for responsive 1123x794 canvas
   const previewStageRef = useRef<HTMLDivElement | null>(null);
@@ -498,9 +554,17 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
       stamp: customStampUrl || '',
     };
 
-    setModalDraft(
-      buildCoreBlockDraft(key, activeTemplate, textMap[key] || '', imgMap[key] || '', ov)
+    const built = buildCoreBlockDraft(
+      key,
+      activeTemplate,
+      textMap[key] || '',
+      imgMap[key] || '',
+      ov
     );
+    if (key === 'recipient-name') {
+      built.titlePrefix = currentRecipient.titlePrefix ?? '';
+    }
+    setModalDraft(built);
     setModalOpen(true);
   };
 
@@ -545,7 +609,13 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
         if (k === 'recipient-name') {
           setRecipients((prev) =>
             prev.map((r, idx) =>
-              idx === safeIndex ? validateRecipientRow({ ...r, fullName: updated.text }) : r
+              idx === safeIndex
+                ? validateRecipientRow({
+                    ...r,
+                    fullName: updated.text,
+                    titlePrefix: updated.titlePrefix ?? r.titlePrefix ?? '',
+                  })
+                : r
             )
           );
         } else if (k === 'recipient-role') {
@@ -603,7 +673,13 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
         if (k === 'recipient-name') {
           setRecipients((prev) =>
             prev.map((r, idx) =>
-              idx === safeIndex ? validateRecipientRow({ ...r, fullName: updated.text }) : r
+              idx === safeIndex
+                ? validateRecipientRow({
+                    ...r,
+                    fullName: updated.text,
+                    titlePrefix: updated.titlePrefix ?? r.titlePrefix ?? '',
+                  })
+                : r
             )
           );
         } else if (k === 'recipient-role') {
@@ -863,6 +939,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
   const handleDownloadSampleExcel = () => {
     const rows = [
       {
+        اللقب: 'د /',
         الاسم: 'ماريز كرم عطيه زكي',
         'الوظيفة / الدورة': 'أخصائية تخاطب',
         الفرع: 'الابعادية',
@@ -873,6 +950,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
         الهاتف: '',
       },
       {
+        اللقب: 'السيد /',
         الاسم: 'اسامه حسن على الصماد',
         'الوظيفة / الدورة': 'المدير الفني والإداري للمركز',
         الفرع: 'الابعادية',
@@ -887,7 +965,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'المستلمون');
     XLSX.writeFile(wb, 'نموذج-استيراد-الشهادات-والإفادات.xlsx');
-    onNotify('تم تحميل ملف Excel النموذجي بجميع الأعمدة ✓');
+    onNotify('تم تحميل ملف Excel النموذجي بجميع الأعمدة (بما فيها عمود اللقب) ✓');
   };
 
   const handleParseSmartPaste = () => {
@@ -990,51 +1068,104 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
   const handleRunBatchExport = async (
     mode:
       | 'single-pdf'
+      | 'single-html'
       | 'zip-pdfs'
       | 'zip-pngs'
       | 'word'
+      | 'excel'
       | 'single-card-pdf'
       | 'single-card-png'
+      | 'single-card-jpg'
   ) => {
+    setExportErrorBanner('');
     if (!ensureQualityGatePassed()) return;
 
-    if (mode === 'single-card-pdf' || mode === 'single-card-png') {
+    const onProgress = (percent: number, label: string) => {
+      setBatchProgress({ percent, label });
+      setBatchBusyLabel(label);
+    };
+
+    if (mode === 'excel') {
+      try {
+        onProgress(35, 'جاري التصدير... 35%');
+        const fname = `بيانات-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${recipients.length}.xlsx`;
+        exportBatchExcel(recipients, fname);
+        onProgress(100, 'جاري التصدير... 100%');
+        markStepCompleted(5);
+        setLastExportSummary({ mode, label: fname });
+        onNotify(`تم تصدير ملف Excel بنجاح (${fname}) ✓`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'تعذر تصدير ملف Excel';
+        setExportErrorBanner(`فشل تصدير Excel: ${msg}`);
+        onNotify(`فشل تصدير Excel: ${msg}`);
+      } finally {
+        setTimeout(() => {
+          setBatchProgress(null);
+          setBatchBusyLabel('');
+        }, 1200);
+      }
+      return;
+    }
+
+    if (
+      mode === 'single-card-pdf' ||
+      mode === 'single-card-png' ||
+      mode === 'single-card-jpg'
+    ) {
       const targetEl = batchCardRefs.current[currentRecipient.id];
       if (!targetEl) {
         onNotify('جارٍ تحضير البطاقة، حاول مجدداً');
         return;
       }
-      setBatchBusyLabel(
+      const fmt =
         mode === 'single-card-png'
-          ? 'جارٍ تصدير الصورة بدقة 300 DPI...'
-          : 'جارٍ تصدير ملف PDF للشهادة المحددة...'
-      );
+          ? 'png'
+          : mode === 'single-card-jpg'
+            ? 'jpg'
+            : 'pdf';
+      onProgress(10, 'جاري التصدير... 10%');
       try {
         const fname = await exportSingleCertificateFile(
           targetEl,
           currentRecipient,
           activeTemplate.kind,
-          mode === 'single-card-png' ? 'png' : 'pdf'
+          fmt,
+          onProgress
         );
         markStepCompleted(5);
         setLastExportSummary({ mode, label: fname });
         onNotify(`تم تنزيل "${fname}" بنجاح ✓`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء تصدير الشهادة';
+        setExportErrorBanner(`تعذر تصدير الملف (${fmt.toUpperCase()}): ${msg}`);
+        onNotify(`تعذر التصدير: ${msg}`);
       } finally {
-        setBatchBusyLabel('');
+        setTimeout(() => {
+          setBatchProgress(null);
+          setBatchBusyLabel('');
+        }, 1200);
       }
       return;
     }
 
     if (mode === 'word') {
-      setBatchBusyLabel('جارٍ بناء ملف Word جماعي...');
+      onProgress(15, 'جاري التصدير... 15% (بناء Word)');
       try {
         const fname = `دفعة-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${recipients.length}.docx`;
         await exportBatchWordDocx(recipients, activeTemplate, fname);
+        onProgress(100, 'جاري التصدير... 100%');
         markStepCompleted(5);
         setLastExportSummary({ mode, label: fname });
         onNotify(`تم تصدير ${recipients.length} مستند في ملف Word واحد ✓`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء تصدير Word';
+        setExportErrorBanner(`تعذر تصدير Word: ${msg}`);
+        onNotify(`تعذر تصدير Word: ${msg}`);
       } finally {
-        setBatchBusyLabel('');
+        setTimeout(() => {
+          setBatchProgress(null);
+          setBatchBusyLabel('');
+        }, 1200);
       }
       return;
     }
@@ -1045,41 +1176,52 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
       return;
     }
 
-    setBatchBusyLabel(
-      mode === 'single-pdf'
-        ? `جارٍ تجميع ${items.length} صفحة PDF...`
-        : mode === 'zip-pdfs'
-          ? `جارٍ ضغط ${items.length} ملف PDF في ZIP...`
-          : `جارٍ تصدير ${items.length} صورة PNG بدقة 300 DPI...`
-    );
+    onProgress(5, `جاري التصدير... 5%`);
 
     try {
       if (mode === 'single-pdf') {
         const fname = `دفعة-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${items.length}.pdf`;
         await exportBatchSinglePdf(
           items.map((i) => i.el),
-          fname
+          fname,
+          onProgress
         );
         markStepCompleted(5);
         setLastExportSummary({ mode, label: fname });
-        onNotify(`تم تصدير ملف PDF واحد يحتوي على ${items.length} صفحة ✓`);
+        onNotify(`تم تصدير ملف PDF مضغوط يحتوي على ${items.length} صفحة ✓`);
+      } else if (mode === 'single-html') {
+        const fname = `ملف-واحد-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${items.length}.html`;
+        await exportBatchStandaloneHtml(
+          items.map((i) => ({ el: i.el, recipient: i.recipient })),
+          fname,
+          activeTemplate.name,
+          onProgress
+        );
+        markStepCompleted(5);
+        setLastExportSummary({ mode, label: fname });
+        onNotify(`تم تصدير ملف HTML واحد يعمل مباشرة يحتوي على ${items.length} صفحة ✓`);
       } else if (mode === 'zip-pdfs') {
         const fname = `${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${items.length}-ZIP.zip`;
-        await exportBatchZipPdfs(items, fname);
+        await exportBatchZipPdfs(items, fname, onProgress);
         markStepCompleted(5);
         setLastExportSummary({ mode, label: fname });
         onNotify(`تم تنزيل ملف ZIP يضم ${items.length} PDF بأسماء المستلمين ✓`);
       } else if (mode === 'zip-pngs') {
-        const fname = `صور-300DPI-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${items.length}.zip`;
-        await exportBatchPngsZip(items, fname);
+        const fname = `صور-عالية-الدقة-${activeTemplate.kind === 'statement' ? 'إفادات' : 'شهادات'}-${items.length}.zip`;
+        await exportBatchPngsZip(items, fname, onProgress);
         markStepCompleted(5);
         setLastExportSummary({ mode, label: fname });
-        onNotify(`تم تنزيل ${items.length} صورة PNG بدقة 300 DPI ✓`);
+        onNotify(`تم تنزيل ${items.length} صورة PNG عالية الجودة ✓`);
       }
-    } catch {
-      onNotify('حدث خطأ أثناء إنشاء الملف الجماعي');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء إنشاء الملف الجماعي';
+      setExportErrorBanner(`حدث خطأ أثناء التصدير: ${msg}`);
+      onNotify(`حدث خطأ أثناء التصدير: ${msg}`);
     } finally {
-      setBatchBusyLabel('');
+      setTimeout(() => {
+        setBatchProgress(null);
+        setBatchBusyLabel('');
+      }, 1200);
     }
   };
 
@@ -1111,6 +1253,36 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
         onSave={handleSaveModalDraft}
         onDelete={handleDeleteFromModal}
         onDuplicate={handleDuplicateFromModal}
+      />
+
+      <ImportLogosModal
+        open={importLogosModalOpen}
+        currentLogos={importedLogos}
+        onClose={() => setImportLogosModalOpen(false)}
+        onLogosSaved={(next) => setImportedLogos(next)}
+        onNotify={onNotify}
+      />
+
+      <AttachmentsManagerModal
+        open={attachmentsModalOpen}
+        onClose={() => setAttachmentsModalOpen(false)}
+        onNotify={onNotify}
+      />
+
+      <SmartImageEnhancerModal
+        open={enhancerState.open}
+        target={enhancerState.target}
+        onClose={() => setEnhancerState((p) => ({ ...p, open: false }))}
+        onSaveEnhanced={(enhanced, orig) => {
+          enhancerState.onSave?.(enhanced, orig);
+          setEnhancerState((p) => ({ ...p, open: false }));
+          onNotify('✨ تم حفظ النسخة المحسنة من الصورة محلياً بنجاح ✓');
+        }}
+        onRestoreOriginal={(orig) => {
+          enhancerState.onRestore?.(orig);
+          setEnhancerState((p) => ({ ...p, open: false }));
+          onNotify('تمت استعادة الصورة الأصلية ✓');
+        }}
       />
 
       <TemplateCreatorModal
@@ -1180,6 +1352,8 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                           showQrOnCard={showQrOnCard}
                           customSignatureImageUrl={customSignatureUrl}
                           customStampImageUrl={customStampUrl}
+                          importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+                          importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
                         />
                       </div>
                     </div>
@@ -1316,9 +1490,26 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               type="button"
-              disabled={Boolean(batchBusyLabel)}
+              onClick={() => setImportLogosModalOpen(true)}
+              className={`min-h-[34px] px-3 bg-[#1E3A8A] hover:bg-[#172554] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm ${buttonRadiusClass}`}
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-[#FDE68A]" />
+              <span>🖼️ استيراد شعارات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAttachmentsModalOpen(true)}
+              className={`min-h-[34px] px-3 bg-[#0F766E] hover:bg-[#115E59] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm ${buttonRadiusClass}`}
+            >
+              <Paperclip className="w-3.5 h-3.5" />
+              <span>📎 المرفقات</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleRunBatchExport('single-pdf')}
-              className={`min-h-[34px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-sm ${buttonRadiusClass}`}
+              className={`min-h-[34px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm ${buttonRadiusClass}`}
             >
               <Download className="w-3.5 h-3.5" />
               <span>📄 تصدير الـ {recipients.length} شهادة PDF ({recipients.length} صفحة)</span>
@@ -1331,6 +1522,15 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
             >
               <Printer className="w-3.5 h-3.5" />
               <span>🖨️ طباعة الـ {recipients.length} صفحة PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRunBatchExport('single-html')}
+              className={`min-h-[34px] px-3 bg-[#059669] hover:bg-[#047857] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm ${buttonRadiusClass}`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>🌐 ملف واحد يعمل مباشرة (.html)</span>
             </button>
 
             <div
@@ -1376,9 +1576,33 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
           </div>
         </div>
 
-        {batchBusyLabel && (
-          <div className="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold text-xs">
-            ⏳ {batchBusyLabel}
+        {(batchProgress || batchBusyLabel) && (
+          <div className="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold text-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span>⏳ {batchProgress?.label || batchBusyLabel}</span>
+              <span>{batchProgress ? `${batchProgress.percent}%` : ''}</span>
+            </div>
+            {batchProgress && (
+              <div className="w-full h-2 rounded-full bg-[#DBEAFE] overflow-hidden">
+                <div
+                  className="h-full bg-[#2563EB] transition-all duration-150"
+                  style={{ width: `${batchProgress.percent}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {exportErrorBanner && (
+          <div className="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] font-bold text-xs flex items-center justify-between gap-2">
+            <span>⚠️ {exportErrorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setExportErrorBanner('')}
+              className="px-2 py-0.5 rounded bg-white border border-[#FECACA] cursor-pointer"
+            >
+              إغلاق
+            </button>
           </div>
         )}
 
@@ -1652,8 +1876,16 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                         </button>
                       </div>
 
-                      {/* Real Logo / Signature / Stamp Uploads */}
+                      {/* Real Logo / Signature / Stamp Uploads + Smart Image Enhancement */}
                       <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setImportLogosModalOpen(true)}
+                          className={`col-span-2 min-h-[38px] px-3 bg-[#1E3A8A] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#FDE68A]" />
+                          <span>🖼️ استيراد الشعارات الرسمية (يمين + يسار)</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => rightLogoInputRef.current?.click()}
@@ -1686,6 +1918,32 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                           <Stamp className="w-3.5 h-3.5 text-[#DC2626]" />
                           <span>رفع صورة الختم</span>
                         </button>
+                        {activeTemplate.backgroundImageDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEnhancerState({
+                                open: true,
+                                target: {
+                                  label: `صورة قالب: ${activeTemplate.name}`,
+                                  currentDataUrl: activeTemplate.backgroundImageDataUrl || '',
+                                  originalDataUrl: savedOriginalBgUrl || activeTemplate.backgroundImageDataUrl,
+                                },
+                                onSave: (enhanced, orig) => {
+                                  if (!savedOriginalBgUrl) setSavedOriginalBgUrl(orig);
+                                  updateTemplateField({ backgroundImageDataUrl: enhanced });
+                                },
+                                onRestore: (orig) => {
+                                  updateTemplateField({ backgroundImageDataUrl: orig });
+                                },
+                              })
+                            }
+                            className={`col-span-2 min-h-[36px] px-3 bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>✨ تحسين ذكي لصورة القالب / الخلفية</span>
+                          </button>
+                        )}
                       </div>
 
                       {/* Colors & Borders Controls */}
@@ -1902,6 +2160,8 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                               showQrOnCard={showQrOnCard}
                               customSignatureImageUrl={customSignatureUrl}
                               customStampImageUrl={customStampUrl}
+                              importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+                              importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
                               onSelectElement={setSelectedElementId}
                               onSelectTarget={setSelectedTarget}
                               onUpdateElement={handleUpdateElement}
@@ -2044,6 +2304,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                   validateRecipientRow({
                     id: `rec-${Date.now()}`,
                     serial: `CERT-2026-${String(prev.length + 1).padStart(3, '0')}`,
+                    titlePrefix: '',
                     fullName: '',
                     roleOrCourse: 'أخصائي تأهيل',
                     branch: 'الابعادية',
@@ -2069,6 +2330,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                   validateRecipientRow({
                     id: `rec-10-${Date.now()}-${idx}`,
                     serial: `CERT-2026-${String(base + idx + 1).padStart(3, '0')}`,
+                    titlePrefix: '',
                     fullName: `متدرب تأهيلي رقم ${base + idx + 1}`,
                     roleOrCourse: 'برنامج التأهيل والتخاطب',
                     branch: 'الابعادية',
@@ -2154,12 +2416,13 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
             </div>
           </div>
 
-          {/* Interactive 6-Column Editable Data Table */}
+          {/* Interactive 6+1 Column Editable Data Table (with Title Prefix beside Name) */}
           <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
-            <table className="w-full text-right border-collapse min-w-[820px]">
+            <table className="w-full text-right border-collapse min-w-[920px]">
               <thead className="bg-[#F8FAFC] text-[#1E3A8A] border-b border-[#E2E8F0]">
                 <tr>
                   <th className="p-2 w-10">#</th>
+                  <th className="p-2 w-32">اللقب (د/ أ/ م)</th>
                   <th className="p-2">الاسم الكامل *</th>
                   <th className="p-2">الوظيفة / الدورة</th>
                   <th className="p-2 w-36">الفرع (مركز شباب)</th>
@@ -2184,6 +2447,50 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                     }`}
                   >
                     <td className="p-1.5 font-bold text-[#64748B]">{idx + 1}</td>
+                    <td className="p-1.5">
+                      <select
+                        value={
+                          ['', 'د /', 'أ /', 'م /', 'م. /', 'أستاذ /', 'أستاذة /', 'السيد /'].includes(
+                            row.titlePrefix || ''
+                          )
+                            ? row.titlePrefix || ''
+                            : '__custom__'
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__custom__') return;
+                          setRecipients((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id ? { ...r, titlePrefix: val } : r
+                            )
+                          );
+                        }}
+                        className="w-full min-h-[30px] px-1.5 border border-[#CBD5E1] rounded bg-white font-bold text-[#1E3A8A]"
+                      >
+                        <option value="">بدون لقب</option>
+                        <option value="د /">د /</option>
+                        <option value="أ /">أ /</option>
+                        <option value="م /">م /</option>
+                        <option value="م. /">م. /</option>
+                        <option value="أستاذ /">أستاذ /</option>
+                        <option value="أستاذة /">أستاذة /</option>
+                        <option value="السيد /">السيد /</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={row.titlePrefix || ''}
+                        placeholder="أو لقب مخصص..."
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRecipients((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id ? { ...r, titlePrefix: val } : r
+                            )
+                          );
+                        }}
+                        className="w-full mt-1 min-h-[24px] px-1.5 border border-[#E2E8F0] rounded bg-[#F8FAFC] text-[10.5px]"
+                      />
+                    </td>
                     <td className="p-1.5">
                       <input
                         type="text"
@@ -2507,7 +2814,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                     <span>{rec.serial}</span>
                   </div>
                   <div className="font-bold text-xs text-[#0F172A] truncate mt-0.5">
-                    {rec.fullName || '[بدون اسم]'}
+                    {formatRecipientDisplayName(rec) || '[بدون اسم]'}
                   </div>
                   <div className="text-[10px] text-[#475569] truncate">
                     {rec.roleOrCourse} · {rec.dateStr}
@@ -2595,6 +2902,46 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                 >
                   📐 إعادة توزيع تلقائية
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !templateLayoutLocked;
+                    setTemplateLayoutLocked(next);
+                    onNotify(
+                      next
+                        ? '🔒 القالب ثابت التصميم — لن يتأثر التنسيق عند تعديل الأسماء'
+                        : '🔓 تم فتح تحرير أماكن القالب'
+                    );
+                  }}
+                  className={`min-h-[34px] px-2.5 border font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                  style={{
+                    backgroundColor: templateLayoutLocked ? '#ECFDF5' : '#F8FAFC',
+                    borderColor: templateLayoutLocked ? '#A7F3D0' : '#CBD5E1',
+                    color: templateLayoutLocked ? '#065F46' : '#334155',
+                  }}
+                >
+                  {templateLayoutLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                  <span>{templateLayoutLocked ? '🔒 القالب ثابت' : '🔓 القالب مرن'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRunBatchExport('single-card-png')}
+                  className={`min-h-[34px] px-2.5 bg-[#FEF3C7] border border-[#FCD34D] text-[#92400E] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <FileImage className="w-3.5 h-3.5" />
+                  <span>PNG</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRunBatchExport('single-card-jpg')}
+                  className={`min-h-[34px] px-2.5 bg-[#FFE4E6] border border-[#FECDD3] text-[#9F1239] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <FileImage className="w-3.5 h-3.5" />
+                  <span>JPG</span>
+                </button>
               </div>
 
               {/* Navigation Arrows */}
@@ -2669,7 +3016,7 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                 💡 اضغط ضغطة واحدة على أي نص أو اسم أو تاريخ أو شعار أو ختم لفتح نافذة التعديل الشاملة (5 تبويبات)، أو اسحبه بالإصبع والماوس لتغيير مكانه.
               </span>
               <span className="font-bold text-[#1A237E]">
-                المستلم: {currentRecipient.fullName || '[ غير محدد ]'}
+                المستلم: {formatRecipientDisplayName(currentRecipient) || '[ غير محدد ]'}
               </span>
             </div>
 
@@ -2705,6 +3052,8 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
                     showQrOnCard={showQrOnCard}
                     customSignatureImageUrl={customSignatureUrl}
                     customStampImageUrl={customStampUrl}
+                    importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+                    importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
                     onSelectElement={setSelectedElementId}
                     onSelectTarget={setSelectedTarget}
                     onUpdateElement={handleUpdateElement}
@@ -2750,19 +3099,29 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
               </div>
             )}
 
-            {batchBusyLabel && (
-              <div className="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold">
-                ⏳ {batchBusyLabel}
+            {(batchProgress || batchBusyLabel) && (
+              <div className="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span>⏳ {batchProgress?.label || batchBusyLabel}</span>
+                  <span>{batchProgress ? `${batchProgress.percent}%` : ''}</span>
+                </div>
+                {batchProgress && (
+                  <div className="w-full h-2 rounded-full bg-[#DBEAFE] overflow-hidden">
+                    <div
+                      className="h-full bg-[#2563EB] transition-all duration-150"
+                      style={{ width: `${batchProgress.percent}%` }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
-            {/* 6 Export Modes */}
+            {/* All Export Modes — Always Responsive & Non-Blocking */}
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={Boolean(batchBusyLabel)}
                 onClick={() => handleRunBatchExport('single-pdf')}
-                className={`w-full min-h-[42px] px-4 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${buttonRadiusClass}`}
+                className={`w-full min-h-[42px] px-4 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${buttonRadiusClass}`}
               >
                 <Download className="w-4 h-4" />
                 <span>1. 📄 PDF واحد — كل الشهادات ({recipients.length} صفحة A4)</span>
@@ -2770,53 +3129,73 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
 
               <button
                 type="button"
-                disabled={Boolean(batchBusyLabel)}
+                onClick={() => handleRunBatchExport('single-html')}
+                className={`w-full min-h-[42px] px-4 bg-[#059669] hover:bg-[#047857] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${buttonRadiusClass}`}
+              >
+                <Globe className="w-4 h-4" />
+                <span>1ب. 🌐 ملف واحد مستقل يعمل مباشرة ({recipients.length} صفحة .html)</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleRunBatchExport('zip-pdfs')}
-                className={`w-full min-h-[42px] px-4 bg-[#1A237E] hover:bg-[#1E3A8A] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${buttonRadiusClass}`}
+                className={`w-full min-h-[42px] px-4 bg-[#1A237E] hover:bg-[#1E3A8A] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${buttonRadiusClass}`}
               >
                 <FileArchive className="w-4 h-4" />
                 <span>2. 📦 ZIP — كل شهادة في ملف PDF باسم صاحبها</span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={Boolean(batchBusyLabel)}
                   onClick={() => handleRunBatchExport('zip-pngs')}
-                  className={`min-h-[40px] px-3 bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${buttonRadiusClass}`}
+                  className={`min-h-[40px] px-2.5 bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
                 >
                   <FileImage className="w-4 h-4" />
-                  <span>3. 🖼️ صور 300 DPI (ZIP)</span>
+                  <span>3. 🖼️ صور ZIP</span>
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(batchBusyLabel)}
                   onClick={() => handleRunBatchExport('word')}
-                  className={`min-h-[40px] px-3 bg-[#2563EB] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${buttonRadiusClass}`}
+                  className={`min-h-[40px] px-2.5 bg-[#2563EB] text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
                 >
                   <FileText className="w-4 h-4" />
-                  <span>4. 📝 Word جماعي (.docx)</span>
+                  <span>4. 📝 Word (.docx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRunBatchExport('excel')}
+                  className={`min-h-[40px] px-2.5 bg-[#15803D] text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>4ب. 📊 Excel</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={Boolean(batchBusyLabel)}
                   onClick={() => handleRunBatchExport('single-card-pdf')}
-                  className={`min-h-[38px] px-3 bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  className={`min-h-[38px] px-2.5 bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
                 >
                   <Download className="w-4 h-4 text-[#DC2626]" />
-                  <span>5أ. 📱 شهادة واحدة PDF</span>
+                  <span>5أ. شهادة PDF</span>
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(batchBusyLabel)}
                   onClick={() => handleRunBatchExport('single-card-png')}
-                  className={`min-h-[38px] px-3 bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  className={`min-h-[38px] px-2.5 bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
                 >
                   <FileImage className="w-4 h-4 text-[#D97706]" />
-                  <span>5ب. 📱 صورة واحدة 300 DPI</span>
+                  <span>5ب. تصدير صورة PNG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRunBatchExport('single-card-jpg')}
+                  className={`min-h-[38px] px-2.5 bg-[#FFF1F2] border border-[#FECDD3] text-[#9F1239] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <FileImage className="w-4 h-4 text-[#E11D48]" />
+                  <span>5ج. تصدير صورة JPG</span>
                 </button>
               </div>
 
@@ -3016,6 +3395,8 @@ export const CertificatesStatementsStudio: React.FC<CertificatesStatementsStudio
               showQrOnCard={showQrOnCard}
               customSignatureImageUrl={customSignatureUrl}
               customStampImageUrl={customStampUrl}
+              importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+              importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
               cardRef={(el) => {
                 batchCardRefs.current[rec.id] = el;
               }}

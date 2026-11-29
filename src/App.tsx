@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { toPng } from 'html-to-image';
+import { safeToPng } from './utils/safeHtmlToImage';
 import {
+  AlertTriangle,
   Archive,
   ArrowRight,
   Award,
@@ -15,8 +16,11 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  FileCode2,
+  FileDown,
   FileText,
   Globe,
+  ImagePlus,
   Languages,
   Layers,
   Loader2,
@@ -26,6 +30,7 @@ import {
   MessageSquarePlus,
   MousePointerClick,
   Palette,
+  Paperclip,
   Phone,
   Plus,
   Printer,
@@ -39,14 +44,21 @@ import {
   Video,
 } from 'lucide-react';
 import { AddonsModal } from './components/AddonsModal';
+import { AttachmentsManagerModal } from './components/AttachmentsManagerModal';
 import { CaseOperationsCards } from './components/CaseOperationsCards';
 import { CaseProfileCard } from './components/CaseProfileCard';
 import { CertificatesStatementsStudio } from './components/CertificatesStatementsStudio';
 import { ClickToEditModal } from './components/ClickToEditModal';
+import { ContentReviewAndDesignsModal } from './components/ContentReviewAndDesignsModal';
 import { CvAtsStudio, CvMenuActionId, normalizeCvStudioTab } from './components/CvAtsStudio';
 import { EditorPanel, EditorTab } from './components/EditorPanel';
+import { FormsImportStudioModal } from './components/FormsImportStudioModal';
+import { ImportLogosModal } from './components/ImportLogosModal';
 import { InfographicDocument } from './components/InfographicDocument';
+import { InlineFloatingEditor } from './components/InlineFloatingEditor';
+import { NewProjectSetupModal } from './components/NewProjectSetupModal';
 import { ParentReportWizardModal } from './components/ParentReportWizardModal';
+import { ProjectContentWorkspaceCard } from './components/ProjectContentWorkspaceCard';
 import { ReportDocument } from './components/ReportDocument';
 import { RightSidebar } from './components/RightSidebar';
 import { SmartAutoFormatModal } from './components/SmartAutoFormatModal';
@@ -59,6 +71,26 @@ import {
   UnifiedSmartAddSavePayload,
 } from './components/UnifiedSmartAddModal';
 import { WorkspaceSectionPanel } from './components/WorkspaceSectionPanel';
+import {
+  GeneratedContentPreview,
+  LinguisticIssueItem,
+  NewProjectConfig,
+  PreExportSettings,
+  ProjectWorkflowType,
+  SmartDesignPreset,
+} from './types/projectWorkflow';
+import {
+  generateGroundedContentFromRaw,
+  loadAutosaveSnapshot,
+  saveAutosaveSnapshot,
+  scanDocumentLinguisticIssues,
+} from './utils/projectContentEngine';
+import {
+  ClipboardList,
+  Clock,
+  FolderPlus,
+  SpellCheck,
+} from 'lucide-react';
 import {
   LibraryCard,
   ParentReport15Document,
@@ -123,7 +155,18 @@ import {
   ThemeSettings,
   WeeklyTaskItem,
 } from './types/studio';
-import { exportReportToExcel, exportReportToWord } from './utils/exporters';
+import {
+  exportReportStandaloneHtml,
+  exportReportToExcel,
+  exportReportToImage,
+  exportReportToPdf,
+  exportReportToWord,
+} from './utils/exporters';
+import {
+  loadImportedLogos,
+  LOGOS_CHANGED_EVENT,
+} from './utils/logosAndAttachments';
+import { ImportedLogosConfig } from './types/certificates';
 import {
   analyzeAndBuildSmartFormat,
   SmartFormatAnalysisResult,
@@ -240,8 +283,8 @@ export default function App() {
 
   const [viewFormat, setViewFormat] = useState<ViewFormat>('a4');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('single');
-  const [paperTone] = useState<PaperTone>('white');
-  const [accentTheme] = useState<AccentTheme>('lapis');
+  const [paperTone, setPaperTone] = useState<PaperTone>('white');
+  const [accentTheme, setAccentTheme] = useState<AccentTheme>('lapis');
   const [showStamp, setShowStamp] = useState<boolean>(true);
   const [showEditor, setShowEditor] = useState<boolean>(true);
   const [editorTab, setEditorTab] = useState<EditorTab>('school');
@@ -249,6 +292,11 @@ export default function App() {
   const [previewCollapsed, setPreviewCollapsed] = useState<boolean>(false);
 
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [importLogosModalOpen, setImportLogosModalOpen] = useState<boolean>(false);
+  const [attachmentsModalOpen, setAttachmentsModalOpen] = useState<boolean>(false);
+  const [importedLogos, setImportedLogos] = useState<ImportedLogosConfig>(() =>
+    loadImportedLogos()
+  );
   const [addonsModalOpen, setAddonsModalOpen] = useState<boolean>(false);
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [initialVisualKind, setInitialVisualKind] = useState<
@@ -258,6 +306,8 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string>('');
   const [exportState, setExportState] = useState<'idle' | 'exporting' | 'done' | 'error'>('idle');
+  const [exportProgress, setExportProgress] = useState<{ percent: number; label: string } | null>(null);
+  const [exportErrorMsg, setExportErrorMsg] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
   const [stageScale, setStageScale] = useState<number>(1);
   const [zoomPreference, setZoomPreference] = useState<'fit' | 0.75 | 1>('fit');
@@ -330,6 +380,29 @@ export default function App() {
   );
   const [parentReportWizardOpen, setParentReportWizardOpen] = useState<boolean>(false);
   const [parentReportInitialComplaint, setParentReportInitialComplaint] = useState<string>('');
+
+  // Feature Group: New Project Setup, Raw Content Import, Linguistic Reviewer & 3 Smart Designs, Inline Floating Editor, Forms Studio, 10s Autosave
+  const [newProjectSetupOpen, setNewProjectSetupOpen] = useState<boolean>(false);
+  const [newProjectInitialType, setNewProjectInitialType] = useState<ProjectWorkflowType>('report');
+  const [activeProjectConfig, setActiveProjectConfig] = useState<NewProjectConfig | null>(null);
+  const [contentWorkspaceOpen, setContentWorkspaceOpen] = useState<boolean>(false);
+  const [rawProjectContent, setRawProjectContent] = useState<string>('');
+
+  const [reviewDesignsModalOpen, setReviewDesignsModalOpen] = useState<boolean>(false);
+  const [reviewDesignsTab, setReviewDesignsTab] = useState<'review' | 'designs'>('review');
+  const [linguisticIssues, setLinguisticIssues] = useState<LinguisticIssueItem[]>([]);
+
+  const [formsStudioOpen, setFormsStudioOpen] = useState<boolean>(false);
+  const [formsStudioInitialMode, setFormsStudioInitialMode] = useState<'new' | 'import'>('new');
+
+  const [inlineEditTarget, setInlineEditTarget] = useState<EditTargetDescriptor | null>(null);
+  const [lastAutosaveTime, setLastAutosaveTime] = useState<string>(() => {
+    const snap = loadAutosaveSnapshot();
+    return snap?.savedAtTimeLabel || '';
+  });
+  const [hasAutosaveSnapshot, setHasAutosaveSnapshot] = useState<boolean>(() =>
+    Boolean(loadAutosaveSnapshot())
+  );
 
   const [toastJumpAction, setToastJumpAction] = useState<{
     label: string;
@@ -1283,7 +1356,7 @@ export default function App() {
 
   const renderNodeToPng = async (node: HTMLElement): Promise<string> => {
     await document.fonts.ready;
-    return toPng(node, {
+    return safeToPng(node, {
       width: A4_WIDTH_PX,
       height: Math.max(A4_HEIGHT_PX, node.scrollHeight),
       pixelRatio: 3,
@@ -1295,61 +1368,215 @@ export default function App() {
     });
   };
 
-  const handleExportPng = async (mode: 'separate' | 'stitched' = 'separate') => {
+  useEffect(() => {
+    const syncLogos = () => setImportedLogos(loadImportedLogos());
+    window.addEventListener(LOGOS_CHANGED_EVENT, syncLogos);
+    window.addEventListener('storage', syncLogos);
+    return () => {
+      window.removeEventListener(LOGOS_CHANGED_EVENT, syncLogos);
+      window.removeEventListener('storage', syncLogos);
+    };
+  }, []);
+
+  const getActiveReportNodes = (pre?: PreExportSettings): HTMLElement[] => {
+    if (viewFormat === 'infographic') {
+      return infographicRef.current ? [infographicRef.current] : [];
+    }
+    const p1 = page1Ref.current;
+    const p2 = page2Ref.current;
+    if (pre?.scope === 'current-page') {
+      if (layoutMode === 'two-page' && pre.pageNumber === 2 && p2) return [p2];
+      return p1 ? [p1] : [];
+    }
+    if (layoutMode === 'two-page' && p1 && p2) return [p1, p2];
+    return p1 ? [p1] : [];
+  };
+
+  const handleExportPng = async (
+    mode: 'separate' | 'stitched' = 'separate',
+    pre?: PreExportSettings
+  ) => {
     const p1 = viewFormat === 'a4' ? page1Ref.current : hiddenPage1Ref.current;
     const p2 = viewFormat === 'a4' ? page2Ref.current : hiddenPage2Ref.current;
     if (!p1) return;
 
+    const quality = pre?.quality || 'high';
+    setExportErrorMsg('');
     setExportState('exporting');
+    setExportProgress({ percent: 10, label: 'جاري تجهيز تصدير PNG... 10%' });
     try {
-      const safeChildName = filteredData.childName.trim().replace(/\s+/g, '-') || 'student';
-
-      if (layoutMode === 'single') {
-        const pngUrl = await renderNodeToPng(p1);
-        triggerDownload(pngUrl, `تقرير-${safeChildName}-${language}-A4.png`);
-      } else if (mode === 'stitched' && p2) {
-        const [url1, url2] = await Promise.all([renderNodeToPng(p1), renderNodeToPng(p2)]);
-        const loadImg = (src: string) =>
-          new Promise<HTMLImageElement>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = reject;
-            img.src = src;
-          });
-        const [img1, img2] = await Promise.all([loadImg(url1), loadImg(url2)]);
-        const gap = 36;
-        const canvas = document.createElement('canvas');
-        canvas.width = img1.width;
-        canvas.height = img1.height + img2.height + gap;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#EAE6DD';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img1, 0, 0);
-          ctx.drawImage(img2, 0, img1.height + gap);
-          triggerDownload(
-            canvas.toDataURL('image/png'),
-            `تقرير-${safeChildName}-${language}-كامل.png`
-          );
-        }
+      const reportDate = filteredData.reportDate || new Date().toISOString().slice(0, 10);
+      if (pre?.scope === 'current-page') {
+        const chosen = layoutMode === 'two-page' && pre.pageNumber === 2 && p2 ? p2 : p1;
+        await exportReportToImage(
+          [chosen],
+          filteredData.childName,
+          `${reportDate}-صفحة-${pre.pageNumber || 1}`,
+          'png',
+          (percent, label) => setExportProgress({ percent, label }),
+          quality
+        );
+      } else if (mode === 'separate' && layoutMode === 'two-page' && p2) {
+        await exportReportToImage(
+          [p1],
+          filteredData.childName,
+          `${reportDate}-صفحة-1`,
+          'png',
+          (percent, label) => setExportProgress({ percent: Math.min(50, percent), label }),
+          quality
+        );
+        await exportReportToImage(
+          [p2],
+          filteredData.childName,
+          `${reportDate}-صفحة-2`,
+          'png',
+          (percent, label) => setExportProgress({ percent: Math.max(50, percent), label }),
+          quality
+        );
       } else {
-        const url1 = await renderNodeToPng(p1);
-        triggerDownload(url1, `تقرير-${safeChildName}-${language}-صفحة-1.png`);
-        if (p2) {
-          const url2 = await renderNodeToPng(p2);
-          setTimeout(() => {
-            triggerDownload(url2, `تقرير-${safeChildName}-${language}-صفحة-2.png`);
-          }, 250);
-        }
+        const nodes = layoutMode === 'two-page' && p2 ? [p1, p2] : [p1];
+        await exportReportToImage(
+          nodes,
+          filteredData.childName,
+          reportDate,
+          'png',
+          (percent, label) => setExportProgress({ percent, label }),
+          quality
+        );
       }
-
       setExportState('done');
-      showToast('تم تصدير الصورة بنجاح');
-      setTimeout(() => setExportState('idle'), 2500);
-    } catch {
+      showToast('تم تصدير صورة التقرير PNG بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير صورة PNG';
       setExportState('error');
-      showToast('تعذر تصدير الصورة');
-      setTimeout(() => setExportState('idle'), 2500);
+      setExportErrorMsg(`خطأ في تصدير PNG: ${msg}`);
+      showToast('تعذر تصدير صورة PNG');
+      setTimeout(() => setExportProgress(null), 1200);
+    }
+  };
+
+  const handleExportJpg = async (
+    mode: 'separate' | 'stitched' = 'stitched',
+    pre?: PreExportSettings
+  ) => {
+    const p1 = viewFormat === 'a4' ? page1Ref.current : hiddenPage1Ref.current;
+    const p2 = viewFormat === 'a4' ? page2Ref.current : hiddenPage2Ref.current;
+    const inf = viewFormat === 'infographic' ? infographicRef.current : hiddenInfographicRef.current;
+    const quality = pre?.quality || 'high';
+    const nodes =
+      viewFormat === 'infographic'
+        ? inf
+          ? [inf]
+          : []
+        : pre?.scope === 'current-page'
+        ? [layoutMode === 'two-page' && pre.pageNumber === 2 && p2 ? p2 : p1].filter(
+            (n): n is HTMLDivElement => Boolean(n)
+          )
+        : mode === 'stitched' && layoutMode === 'two-page' && p1 && p2
+        ? [p1, p2]
+        : p1
+        ? [p1]
+        : [];
+    if (nodes.length === 0) return;
+
+    setExportErrorMsg('');
+    setExportState('exporting');
+    setExportProgress({ percent: 10, label: 'جاري تجهيز تصدير JPG... 10%' });
+    try {
+      const reportDate = filteredData.reportDate || new Date().toISOString().slice(0, 10);
+      await exportReportToImage(
+        nodes,
+        filteredData.childName,
+        reportDate,
+        'jpg',
+        (percent, label) => setExportProgress({ percent, label }),
+        quality
+      );
+      setExportState('done');
+      showToast('تم تصدير صورة التقرير JPG بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير صورة JPG';
+      setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير JPG: ${msg}`);
+      showToast('تعذر تصدير صورة JPG');
+      setTimeout(() => setExportProgress(null), 1200);
+    }
+  };
+
+  const handleExportDirectPdf = async (pre?: PreExportSettings) => {
+    const nodes = getActiveReportNodes(pre);
+    if (nodes.length === 0) {
+      setExportErrorMsg('يرجى فتح معاينة التقرير أولاً قبل التصدير إلى PDF.');
+      return;
+    }
+    const quality = pre?.quality || 'high';
+    setExportErrorMsg('');
+    setExportState('exporting');
+    setExportProgress({ percent: 10, label: 'جاري تجهيز ملف PDF... 10%' });
+    try {
+      const reportDate = filteredData.reportDate || new Date().toISOString().slice(0, 10);
+      await exportReportToPdf(
+        nodes,
+        filteredData.childName,
+        reportDate,
+        (percent, label) => setExportProgress({ percent, label }),
+        quality
+      );
+      setExportState('done');
+      showToast('تم تصدير ملف PDF المضغوط بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير ملف PDF';
+      setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير PDF: ${msg}`);
+      showToast('تعذر تصدير PDF');
+      setTimeout(() => setExportProgress(null), 1200);
+    }
+  };
+
+  const handleExportStandaloneHtml = async (pre?: PreExportSettings) => {
+    const nodes = getActiveReportNodes(pre);
+    if (nodes.length === 0) {
+      setExportErrorMsg('يرجى فتح معاينة التقرير أولاً قبل تصدير HTML.');
+      return;
+    }
+    const quality = pre?.quality || 'high';
+    setExportErrorMsg('');
+    setExportState('exporting');
+    setExportProgress({ percent: 10, label: 'جاري تجهيز ملف HTML المستقل... 10%' });
+    try {
+      const reportDate = filteredData.reportDate || new Date().toISOString().slice(0, 10);
+      await exportReportStandaloneHtml(
+        nodes,
+        filteredData.reportTitle || filteredData.childName,
+        filteredData.childName,
+        reportDate,
+        (percent, label) => setExportProgress({ percent, label }),
+        quality
+      );
+      setExportState('done');
+      showToast('تم تصدير ملف HTML المستقل (يعمل بدون إنترنت) ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير ملف HTML';
+      setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير HTML: ${msg}`);
+      showToast('تعذر تصدير HTML');
+      setTimeout(() => setExportProgress(null), 1200);
     }
   };
 
@@ -1357,18 +1584,27 @@ export default function App() {
     const node =
       viewFormat === 'infographic' ? infographicRef.current : hiddenInfographicRef.current;
     if (!node) return;
+    setExportErrorMsg('');
     setExportState('exporting');
+    setExportProgress({ percent: 15, label: 'جاري تصدير الإنفوجراف... 15%' });
     try {
-      const safeChildName = filteredData.childName.trim().replace(/\s+/g, '-') || 'student';
       const url = await renderNodeToPng(node);
-      triggerDownload(url, `إنفوجراف-${safeChildName}-${language}.png`);
+      const reportDate = filteredData.reportDate || new Date().toISOString().slice(0, 10);
+      const safeName = filteredData.childName.trim().replace(/[\\/:*?"<>|]/g, '-') || 'student';
+      triggerDownload(url, `إنفوجراف-${safeName} - ${reportDate}.png`);
+      setExportProgress({ percent: 100, label: 'تم تصدير الإنفوجراف 100%' });
       setExportState('done');
-      showToast('تم تصدير الإنفوجراف بنجاح');
-      setTimeout(() => setExportState('idle'), 2500);
-    } catch {
+      showToast('تم تصدير الإنفوجراف بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير الإنفوجراف';
       setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير الإنفوجراف: ${msg}`);
       showToast('تعذر تصدير الإنفوجراف');
-      setTimeout(() => setExportState('idle'), 2500);
+      setTimeout(() => setExportProgress(null), 1200);
     }
   };
 
@@ -1401,25 +1637,38 @@ export default function App() {
   };
 
   const handleExportWord = async () => {
+    setExportErrorMsg('');
     setExportState('exporting');
+    setExportProgress({ percent: 25, label: 'جاري إنشاء ملف Word... 25%' });
     try {
       const { nextData, nextExtras } = runSilentPreExportFormat();
+      setExportProgress({ percent: 65, label: 'جاري تنسيق جداول Word... 65%' });
       await exportReportToWord(nextData, visibility, language, accentTheme, nextExtras);
+      setExportProgress({ percent: 100, label: 'تم تصدير Word بنجاح 100%' });
       setExportState('done');
-      showToast('تم تصدير ملف Word بنجاح');
-      setTimeout(() => setExportState('idle'), 2500);
-    } catch {
+      showToast('تم تصدير ملف Word بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير Word';
       setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير Word: ${msg}`);
       showToast('تعذر تصدير Word');
+      setTimeout(() => setExportProgress(null), 1200);
     }
   };
 
   const handleExportBilingualWord = async () => {
+    setExportErrorMsg('');
     setExportState('exporting');
+    setExportProgress({ percent: 20, label: 'جاري إعداد نسختي Word... 20%' });
     try {
       const { nextExtras } = runSilentPreExportFormat();
       const arFiltered = getFilteredReportData(arData, selections);
       await exportReportToWord(arFiltered, visibility, 'ar', accentTheme, nextExtras);
+      setExportProgress({ percent: 60, label: 'جاري تجهيز النسخة الإنجليزية... 60%' });
       let resolvedEn = enData;
       if (!resolvedEn) {
         resolvedEn = await translateReport(arData, 'en');
@@ -1427,27 +1676,57 @@ export default function App() {
       }
       const enFiltered = getFilteredReportData(resolvedEn, selections);
       setTimeout(async () => {
-        await exportReportToWord(enFiltered, visibility, 'en', accentTheme, nextExtras);
+        try {
+          await exportReportToWord(enFiltered, visibility, 'en', accentTheme, nextExtras);
+        } catch {
+          setExportErrorMsg('تعذر تصدير النسخة الإنجليزية من Word.');
+        }
       }, 300);
+      setExportProgress({ percent: 100, label: 'تم تصدير النسختين 100%' });
       setExportState('done');
       showToast('تم تصدير النسختين العربية والإنجليزية (Word)');
-      setTimeout(() => setExportState('idle'), 2500);
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير النسخة الإنجليزية';
       setExportState('error');
-      setAiError(err instanceof Error ? err.message : 'تعذر تصدير النسخة الإنجليزية');
+      setExportErrorMsg(`خطأ في التصدير ثنائي اللغة: ${msg}`);
+      setAiError(msg);
+      setTimeout(() => setExportProgress(null), 1200);
     }
   };
 
   const handleExportExcel = () => {
-    exportReportToExcel(filteredData, visibility, language, extras);
-    setExportState('done');
-    showToast('تم تصدير ملف Excel بنجاح');
-    setTimeout(() => setExportState('idle'), 2500);
+    setExportErrorMsg('');
+    setExportProgress({ percent: 45, label: 'جاري إنشاء مصنف Excel... 45%' });
+    try {
+      exportReportToExcel(filteredData, visibility, language, extras);
+      setExportProgress({ percent: 100, label: 'تم تصدير Excel بنجاح 100%' });
+      setExportState('done');
+      showToast('تم تصدير ملف Excel بنجاح ✓');
+      setTimeout(() => {
+        setExportState('idle');
+        setExportProgress(null);
+      }, 1500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تصدير Excel';
+      setExportState('error');
+      setExportErrorMsg(`خطأ في تصدير Excel: ${msg}`);
+      showToast('تعذر تصدير Excel');
+      setTimeout(() => setExportProgress(null), 1200);
+    }
   };
 
   const handlePrintPdf = () => {
-    runSilentPreExportFormat();
-    setTimeout(() => window.print(), 80);
+    try {
+      runSilentPreExportFormat();
+      setTimeout(() => window.print(), 80);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر فتح نافذة الطباعة';
+      setExportErrorMsg(`خطأ في الطباعة: ${msg}`);
+    }
   };
 
   // Feature A Helpers: Open Auto-Format Modal, Apply, and Undo
@@ -1931,6 +2210,356 @@ export default function App() {
       label: 'عرض المستند',
       onClick: () => handleSelectSidebarSection('cv', 'new-cv'),
     });
+  };
+
+  // 10-Second Automatic Workspace Auto-Save + Debounced Save on Edits
+  const performWorkspaceAutosave = () => {
+    const timeLabel = new Date().toLocaleTimeString('ar-EG', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const ok = saveAutosaveSnapshot({
+      savedAtIso: new Date().toISOString(),
+      savedAtTimeLabel: timeLabel,
+      activeRecordId,
+      language,
+      arData,
+      enData,
+      rawProjectContent,
+      extrasJson: JSON.stringify(extras),
+      visibilityJson: JSON.stringify(visibility),
+      selectionsJson: JSON.stringify(selections),
+    });
+    if (ok) {
+      setLastAutosaveTime(timeLabel);
+      setHasAutosaveSnapshot(true);
+    }
+  };
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      performWorkspaceAutosave();
+    }, 10000);
+    return () => window.clearInterval(interval);
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      performWorkspaceAutosave();
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arData, enData, extras, visibility, selections, rawProjectContent, language]);
+
+  const handleRestoreLatestAutosave = () => {
+    const snap = loadAutosaveSnapshot();
+    if (!snap) {
+      showToast('لا توجد نسخة محفوظة تلقائياً للاستعادة حالياً');
+      return;
+    }
+    try {
+      pushUndoSnapshot();
+      setArData(snap.arData);
+      setEnData(snap.enData);
+      setLanguage(snap.language);
+      setRawProjectContent(snap.rawProjectContent || '');
+      if (snap.extrasJson) setExtras(JSON.parse(snap.extrasJson));
+      if (snap.visibilityJson) setVisibility(JSON.parse(snap.visibilityJson));
+      if (snap.selectionsJson) setSelections(JSON.parse(snap.selectionsJson));
+      setLastAutosaveTime(snap.savedAtTimeLabel);
+      showToast(`تمت استعادة آخر نسخة محفوظة (الساعة ${snap.savedAtTimeLabel}) ✓`);
+    } catch {
+      showToast('تعذر استعادة النسخة التلقائية المحفوظة');
+    }
+  };
+
+  // Start New Project Flow (from NewProjectSetupModal — strictly per-project)
+  const handleStartConfiguredNewProject = (config: NewProjectConfig) => {
+    setActiveProjectConfig(config);
+    setNewProjectSetupOpen(false);
+
+    if (config.projectType === 'certificate') {
+      handleSelectSidebarSection('certificates', 'main');
+      showToast('تم تجهيز استوديو الشهادات وفق إعدادات المشروع الجديد ✓');
+      return;
+    }
+    if (config.projectType === 'form') {
+      setFormsStudioInitialMode('new');
+      setFormsStudioOpen(true);
+      showToast('تم فتح استوديو الاستمارات بإعدادات المشروع الجديد ✓');
+      return;
+    }
+
+    pushUndoSnapshot();
+    const blank = createBlankReportData('السيد الفاضل / [ ... ]');
+    const todayIso = new Date().toISOString().slice(0, 10).replace(/-/g, '/');
+    const configuredReport: ReportData = {
+      ...blank,
+      reportTitle:
+        config.projectTitle?.trim() ||
+        (config.projectType === 'evaluation' ? 'تقرير تقييم حالة جديد' : 'تقرير تربوي وتأهيلي جديد'),
+      reportSubtitle: 'تم إنشاؤه بإعدادات المشروع الذكي',
+      reportDate: todayIso,
+      signDate: todayIso,
+      childTitlePrefix: config.showTitlePrefix ? config.titlePrefixText || 'السيد /' : '',
+      projectWorkflowMeta: {
+        projectType: config.projectType,
+        templateMode: config.templateMode,
+        showTitlePrefix: config.showTitlePrefix,
+        logosMode: config.logosMode,
+        linguisticAudit: config.linguisticAudit,
+        designMode: config.designMode,
+        preferredExport: config.preferredExport,
+      },
+      preparedBy: activeData.preparedBy,
+      professionalTitle: activeData.professionalTitle,
+      centerName: activeData.centerName,
+      centerCity: activeData.centerCity,
+    };
+
+    const nextSel = createFullSelections(configuredReport);
+    const newRec: SavedReportRecord = {
+      id: `rep-proj-${Date.now()}`,
+      name: configuredReport.reportTitle,
+      isDraft: false,
+      updatedAt: todayIso.replace(/\//g, '-'),
+      language: 'ar',
+      arData: configuredReport,
+      enData: null,
+      visibility: DEFAULT_SECTION_VISIBILITY,
+      selections: nextSel,
+      extras: DEFAULT_REPORT_EXTRAS,
+    };
+    const nextList = [newRec, ...savedReports];
+    setSavedReports(nextList);
+    persistSavedReports(nextList);
+    setActiveRecordId(newRec.id);
+    setArData(configuredReport);
+    setEnData(null);
+    setLanguage('ar');
+    setVisibility(DEFAULT_SECTION_VISIBILITY);
+    setSelections(nextSel);
+    setExtras(DEFAULT_REPORT_EXTRAS);
+    setRawProjectContent('');
+    setContentWorkspaceOpen(true);
+    handleSelectSidebarSection('dashboard', 'all');
+    setMobilePane('preview');
+
+    if (config.designMode === 'smart-suggested') {
+      setAccentTheme('lapis');
+      setPaperTone('white');
+      handleUpdateThemeSettings({ ...themeSettings, screenTheme: 'calm-blue' }, false);
+    }
+
+    appendChangeLog('مشروع جديد ذكي', configuredReport.reportTitle);
+    showToast('تم بدء المشروع الجديد بنجاح! يمكنك كتابة أو لصق أو استيراد المحتوى الآن ✓');
+  };
+
+  const handleLivePreviewRawProjectText = (rawText: string) => {
+    if (!rawText.trim()) return;
+    const generated = generateGroundedContentFromRaw(
+      rawText,
+      {
+        tone: 'formal',
+        length: 'medium',
+        includeIntro: true,
+        includeDetails: true,
+        includeConclusion: true,
+        includeRecommendations: true,
+        includeTable: false,
+        includeList: true,
+        includeSignature: true,
+      },
+      activeProjectConfig || undefined,
+      activeData
+    );
+    handleUpdateActiveData({
+      ...activeData,
+      reportTitle: generated.title || activeData.reportTitle,
+      childName: generated.childName !== '[ ... ]' ? generated.childName : activeData.childName,
+      childTitlePrefix:
+        generated.childTitlePrefix !== undefined
+          ? generated.childTitlePrefix
+          : activeData.childTitlePrefix,
+      reportDate: generated.reportDate !== '[ ... ]' ? generated.reportDate : activeData.reportDate,
+      backgroundParagraph1: generated.introParagraph,
+      backgroundParagraph2: generated.detailsParagraph,
+      homeSchoolBenefits:
+        generated.listItems.length > 0 ? generated.listItems : activeData.homeSchoolBenefits,
+      recommendations:
+        generated.recommendations.length > 0
+          ? generated.recommendations
+          : activeData.recommendations,
+      opinionParagraph1: generated.conclusionParagraph || activeData.opinionParagraph1,
+    });
+  };
+
+  const handleAcceptGeneratedProjectContent = (
+    preview: GeneratedContentPreview,
+    sourceRaw: string
+  ) => {
+    pushUndoSnapshot();
+    const updatedReport: ReportData = {
+      ...activeData,
+      reportTitle: preview.title || activeData.reportTitle,
+      reportSubtitle: preview.subtitle || activeData.reportSubtitle,
+      childName: preview.childName || activeData.childName,
+      childTitlePrefix:
+        preview.childTitlePrefix !== undefined
+          ? preview.childTitlePrefix
+          : activeData.childTitlePrefix,
+      reportDate: preview.reportDate || activeData.reportDate,
+      signDate: preview.reportDate || activeData.signDate,
+      diagnosis: preview.diagnosis || activeData.diagnosis,
+      professionalTitle: preview.professionalTitle || activeData.professionalTitle,
+      preparedBy: preview.preparedBy || activeData.preparedBy,
+      backgroundParagraph1: preview.introParagraph || '[ ... ]',
+      backgroundParagraph2: preview.detailsParagraph || '[ ... ]',
+      homeSchoolBenefits: preview.listItems.length > 0 ? preview.listItems : ['[ ... ]'],
+      recommendations:
+        preview.recommendations.length > 0 ? preview.recommendations : ['[ ... ]'],
+      opinionParagraph1: preview.conclusionParagraph || activeData.opinionParagraph1,
+      signatureText: preview.signatureLine || activeData.signatureText,
+    };
+
+    handleUpdateActiveData(updatedReport);
+    setSelections(createFullSelections(updatedReport));
+
+    if (preview.tableHeaders && preview.tableRows && preview.tableRows.length > 0) {
+      setExtras((prev) => ({
+        ...prev,
+        tables: [
+          ...prev.tables,
+          {
+            id: `tbl-gen-${Date.now()}`,
+            title: 'جدول ملخص البيانات المستخرجة',
+            kind: 'table',
+            headers: preview.tableHeaders!,
+            rows: preview.tableRows!,
+          },
+        ],
+        extrasVisibility: { ...prev.extrasVisibility, tables: true },
+      }));
+    }
+
+    setRawProjectContent(sourceRaw);
+    appendChangeLog('توليد محتوى المشروع', updatedReport.reportTitle);
+
+    if (activeProjectConfig?.linguisticAudit) {
+      const found = scanDocumentLinguisticIssues(updatedReport, extras);
+      setLinguisticIssues(found);
+      if (found.length > 0) {
+        setReviewDesignsTab('review');
+        setReviewDesignsModalOpen(true);
+      }
+    }
+    showToast('تم قبول المحتوى المولد وتحديث المعاينة الحية فوراً ✓');
+  };
+
+  const handleOpenContentReview = (tab: 'review' | 'designs') => {
+    if (tab === 'review') {
+      const found = scanDocumentLinguisticIssues(activeData, extras);
+      setLinguisticIssues(found);
+    }
+    setReviewDesignsTab(tab);
+    setReviewDesignsModalOpen(true);
+  };
+
+  const handleApplySingleLinguisticFix = (issue: LinguisticIssueItem) => {
+    pushUndoSnapshot();
+    if (issue.fieldKey === 'summaryText') {
+      setExtras((prev) => ({ ...prev, summaryText: issue.suggestedSnippet }));
+    } else if (issue.fieldKey !== 'planGoals') {
+      handleUpdateActiveData({
+        ...activeData,
+        [issue.fieldKey]: issue.suggestedSnippet,
+      });
+    }
+    setLinguisticIssues((prev) =>
+      prev.map((item) => (item.id === issue.id ? { ...item, status: 'fixed' } : item))
+    );
+    showToast(`تم تصحيح: ${issue.fieldLabel} ✓`);
+  };
+
+  const handleApplyAllLinguisticFixes = () => {
+    pushUndoSnapshot();
+    const updatedReport = { ...activeData };
+    let updatedSummary = extras.summaryText;
+
+    linguisticIssues.forEach((issue) => {
+      if (issue.status !== 'pending') return;
+      if (issue.category === 'missing-name') return;
+      if (issue.fieldKey === 'summaryText') {
+        updatedSummary = issue.suggestedSnippet;
+      } else if (issue.fieldKey !== 'planGoals') {
+        (updatedReport as Record<string, unknown>)[issue.fieldKey] = issue.suggestedSnippet;
+      }
+    });
+
+    handleUpdateActiveData(updatedReport);
+    if (updatedSummary !== extras.summaryText) {
+      setExtras((prev) => ({ ...prev, summaryText: updatedSummary }));
+    }
+    setLinguisticIssues((prev) =>
+      prev.map((item) =>
+        item.status === 'pending' && item.category !== 'missing-name'
+          ? { ...item, status: 'fixed' }
+          : item
+      )
+    );
+    showToast('تم تطبيق كل التصحيحات الإملائية واللغوية المتاحة ✓');
+  };
+
+  const handleApplySmartDesignPreset = (preset: SmartDesignPreset) => {
+    setAccentTheme(preset.accentTheme);
+    setPaperTone(preset.paperTone);
+    handleUpdateThemeSettings({ ...themeSettings, screenTheme: preset.lightThemeId }, true);
+    showToast(`تم تطبيق تصميم "${preset.name}" مع الحفاظ الكامل على المحتوى ✓`);
+  };
+
+  const handleSaveInlineFloatingEdit = (payload: {
+    target: EditTargetDescriptor;
+    textValue: string;
+    styleOverride: BlockStyleOverride;
+    imageDataUrl?: string;
+  }) => {
+    if (payload.target.kind === 'signature') {
+      pushUndoSnapshot();
+      handleUpdateActiveData({
+        ...activeData,
+        signatureText: payload.textValue,
+        signatureDataUrl: payload.imageDataUrl,
+      });
+      setExtras((prev) => ({
+        ...prev,
+        blockStyles: {
+          ...(prev.blockStyles || {}),
+          [payload.target.blockId]: payload.styleOverride,
+        },
+      }));
+      setInlineEditTarget(null);
+      showToast('تم حفظ تعديل التوقيع في المشروع الحالي ✓');
+      return;
+    }
+
+    if (payload.target.kind === 'image') {
+      pushUndoSnapshot();
+      handleUpdateActiveData({
+        ...activeData,
+        embeddedPhotoUrl: payload.imageDataUrl,
+      });
+      setInlineEditTarget(null);
+      showToast('تم تحديث الصورة في المشروع الحالي ✓');
+      return;
+    }
+
+    handleSaveTextAndStyle({
+      target: payload.target,
+      textValue: payload.textValue,
+      styleOverride: payload.styleOverride,
+    });
+    setInlineEditTarget(null);
   };
 
   // New Studio Handlers
@@ -2425,6 +3054,52 @@ export default function App() {
               <Archive className="w-3.5 h-3.5" />
               <span>أرشيف</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setImportLogosModalOpen(true)}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#1E3A8A] bg-white border border-[#93C5FD] hover:bg-[#EFF6FF] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${buttonRadiusClass}`}
+              title="استيراد الشعار الأيمن والشعار الأيسر وتطبيقها على الشهادات والتقارير"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span>🖼️ استيراد شعارات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAttachmentsModalOpen(true)}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#065F46] bg-white border border-[#6EE7B7] hover:bg-[#ECFDF5] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${buttonRadiusClass}`}
+              title="إدارة المرفقات (PDF / صور / Word / Excel) مع الحفظ الدائم"
+            >
+              <Paperclip className="w-3.5 h-3.5 text-[#059669]" />
+              <span>📎 المرفقات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setNewProjectInitialType('report');
+                setNewProjectSetupOpen(true);
+              }}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1E3A8A] hover:bg-[#172E6E] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${buttonRadiusClass}`}
+              title="بدء مشروع جديد مع نافذة الإعداد الذكية قبل الإنشاء"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-[#FACC15]" />
+              <span>✨ مشروع ذكي جديد</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFormsStudioInitialMode('new');
+                setFormsStudioOpen(true);
+              }}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#5B21B6] bg-[#F5F3FF] border border-[#C4B5FD] hover:bg-[#EDE9FE] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${buttonRadiusClass}`}
+              title="إنشاء استمارة جديدة أو استيراد Word / PDF / Excel / صورة"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-[#7C3AED]" />
+              <span>📋 استمارة جديدة / استيراد</span>
+            </button>
           </div>
 
           {/* Streamlined Language, Format & Stamp Controls (hidden in CV/Library/Certificates views to avoid clutter) */}
@@ -2548,7 +3223,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* Live Feedback Toast Banner */}
+      {/* Live Feedback Toast Banner + Non-blocking Export Progress & Isolated Errors */}
       {toastMessage && (
         <div className="no-print fixed top-4 left-4 z-50 flex items-center gap-2.5 px-4 py-2.5 bg-[#ECFDF5] border border-[#A7F3D0] text-[#14532D] text-xs font-bold shadow-lg rounded-lg">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2569,6 +3244,38 @@ export default function App() {
         </div>
       )}
 
+      {exportProgress && (
+        <div className="no-print fixed bottom-16 lg:bottom-14 left-4 z-50 w-72 bg-white border border-[#93C5FD] shadow-xl rounded-xl p-3 space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-bold text-[#1E3A8A]">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">{exportProgress.label}</span>
+            </span>
+            <span className="tabular-nums-ar shrink-0">{exportProgress.percent}%</span>
+          </div>
+          <div className="w-full h-2 bg-[#EFF6FF] rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#2563EB] transition-all duration-200"
+              style={{ width: `${Math.min(100, Math.max(4, exportProgress.percent))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {exportErrorMsg && (
+        <div className="no-print fixed top-16 left-4 z-50 max-w-sm bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] shadow-lg rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span className="flex-1">{exportErrorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setExportErrorMsg('')}
+            className="px-1.5 py-0.5 rounded hover:bg-[#FEE2E2] cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Main Studio Flex Shell: Right Sidebar (Dark Navy) + Light Gray Workspace Canvas */}
       <div className="print-container flex-1 flex w-full max-w-[1600px] mx-auto">
         <RightSidebar
@@ -2585,7 +3292,10 @@ export default function App() {
               seq: (prev?.seq || 0) + 1,
             }))
           }
-          onOpenNewReport={() => handleOpenSmartAdd('report')}
+          onOpenNewReport={() => {
+            setNewProjectInitialType('report');
+            setNewProjectSetupOpen(true);
+          }}
           onOpenParentReport={() => {
             setParentReportInitialComplaint(
               extras.caseProfile?.mainComplaint && extras.caseProfile.mainComplaint !== '[ ... ]'
@@ -2918,6 +3628,10 @@ export default function App() {
                 onOpenSmartAdd={(kind, draft) => handleOpenSmartAdd(kind, draft)}
                 smartAddDrafts={smartAddDrafts}
                 onDeleteSmartAddDraft={handleDeleteSmartAddDraft}
+                onOpenFormsStudio={(mode) => {
+                  setFormsStudioInitialMode(mode);
+                  setFormsStudioOpen(true);
+                }}
               />
             </div>
           )}
@@ -2964,6 +3678,67 @@ export default function App() {
                 mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'
               }`}
             >
+              {/* Auto-Save Status Bar & Quick Project Content / Review Strip */}
+              <div
+                className={`no-print w-full mb-3 px-3.5 py-2 bg-white border border-[#CBD5E1] flex flex-wrap items-center justify-between gap-2 text-xs ${buttonRadiusClass}`}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] font-bold text-[11px]">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      {lastAutosaveTime
+                        ? `تم الحفظ تلقائياً - آخر حفظ: الساعة ${lastAutosaveTime}`
+                        : 'الحفظ التلقائي كل 10 ثوانٍ مُفعّل'}
+                    </span>
+                  </span>
+                  {hasAutosaveSnapshot && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreLatestAutosave}
+                      className={`min-h-[30px] px-2.5 bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#1E3A8A] font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>استعادة آخر نسخة محفوظة</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenContentReview('review')}
+                    className={`min-h-[32px] px-3 bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] text-[#92400E] font-bold inline-flex items-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <SpellCheck className="w-3.5 h-3.5" />
+                    <span>مراجعة المحتوى</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenContentReview('designs')}
+                    className={`min-h-[32px] px-3 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#93C5FD] text-[#1E3A8A] font-bold inline-flex items-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>تصميمات ذكية (3)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Content Import, Paste & Grounded Smart Generator Drawer */}
+              <div className="w-full">
+                <ProjectContentWorkspaceCard
+                  open={contentWorkspaceOpen}
+                  onToggleOpen={() => setContentWorkspaceOpen((v) => !v)}
+                  rawContent={rawProjectContent}
+                  onChangeRawContent={setRawProjectContent}
+                  projectConfig={activeProjectConfig}
+                  currentReport={activeData}
+                  buttonRadiusClass={buttonRadiusClass}
+                  onAcceptGeneratedContent={handleAcceptGeneratedProjectContent}
+                  onLivePreviewRawText={handleLivePreviewRawProjectText}
+                  onNotify={showToast}
+                />
+              </div>
+
               <div
                 ref={previewAnchorRef}
                 className="print-container w-full bg-white border border-[#E2E8F0] rounded-xl shadow-sm overflow-hidden"
@@ -2996,7 +3771,7 @@ export default function App() {
                     </div>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleOpenAutoFormat('report')}
@@ -3005,6 +3780,40 @@ export default function App() {
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>✨ تنسيق آلي ذكي</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportDirectPdf()}
+                      className={`min-h-[32px] px-2.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                      title="تصدير سريع لملف PDF مضغوط بدون تجميد"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportPng(layoutMode === 'two-page' ? 'stitched' : 'separate')}
+                      className={`min-h-[32px] px-2.5 bg-[#1E3A8A] hover:bg-[#172E6E] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                      title="تصدير صورة PNG عالية الدقة"
+                    >
+                      <span>PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportJpg(layoutMode === 'two-page' ? 'stitched' : 'separate')}
+                      className={`min-h-[32px] px-2.5 bg-[#D97706] hover:bg-[#B45309] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                      title="تصدير صورة JPG عالية الدقة"
+                    >
+                      <span>JPG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportStandaloneHtml()}
+                      className={`min-h-[32px] px-2.5 bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                      title="تصدير ملف HTML واحد يعمل بدون إنترنت"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5" />
+                      <span>HTML</span>
                     </button>
                     <button
                       type="button"
@@ -3133,7 +3942,9 @@ export default function App() {
                             page1Ref={page1Ref}
                             page2Ref={page2Ref}
                             clickEditEnabled={clickEditEnabled}
-                            onSelectBlock={setActiveEditTarget}
+                            onSelectBlock={(t) => setInlineEditTarget(t)}
+                            importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+                            importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
                           />
                         ) : (
                           <InfographicDocument
@@ -3147,7 +3958,9 @@ export default function App() {
                             lightTheme={activeLightTheme}
                             infographicRef={infographicRef}
                             clickEditEnabled={clickEditEnabled}
-                            onSelectBlock={setActiveEditTarget}
+                            onSelectBlock={(t) => setInlineEditTarget(t)}
+                            importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+                            importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
                           />
                         )}
                       </div>
@@ -3381,6 +4194,8 @@ export default function App() {
               fontSizeScale={themeSettings.fontSize}
               page1Ref={hiddenPage1Ref}
               page2Ref={hiddenPage2Ref}
+              importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+              importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
             />
           )}
           {viewFormat !== 'infographic' && (
@@ -3394,6 +4209,8 @@ export default function App() {
               extras={extras}
               lightTheme={activeLightTheme}
               infographicRef={hiddenInfographicRef}
+              importedRightLogoUrl={importedLogos.rightLogoDataUrl}
+              importedLeftLogoUrl={importedLogos.leftLogoDataUrl}
             />
           )}
         </div>
@@ -3449,7 +4266,15 @@ export default function App() {
         layoutMode={layoutMode}
         viewFormat={viewFormat}
         busy={exportState === 'exporting'}
+        docTitle={filteredData.reportTitle}
+        childName={filteredData.childName}
+        selectedCountSummary={`${filteredData.recommendations.length} توصيات · ${filteredData.homeSchoolBenefits.length} بنود`}
+        exportProgress={exportProgress}
+        exportError={exportErrorMsg}
         onExportPng={handleExportPng}
+        onExportJpg={handleExportJpg}
+        onExportDirectPdf={handleExportDirectPdf}
+        onExportStandaloneHtml={handleExportStandaloneHtml}
         onExportInfographicPng={handleExportInfographicPng}
         onExportWord={handleExportWord}
         onExportExcel={handleExportExcel}
@@ -3458,6 +4283,90 @@ export default function App() {
         onOpenAutoFormat={() =>
           handleOpenAutoFormat(activeSidebarSection === 'cv' ? 'cv' : 'report')
         }
+      />
+
+      {/* New Project Startup Configuration Modal */}
+      <NewProjectSetupModal
+        open={newProjectSetupOpen}
+        initialType={newProjectInitialType}
+        hasImportedLogos={Boolean(
+          importedLogos.rightLogoDataUrl || importedLogos.leftLogoDataUrl
+        )}
+        buttonRadiusClass={buttonRadiusClass}
+        onClose={() => setNewProjectSetupOpen(false)}
+        onOpenImportLogos={() => setImportLogosModalOpen(true)}
+        onStartProject={handleStartConfiguredNewProject}
+      />
+
+      {/* Linguistic Review & 3 Smart Designs Modal */}
+      <ContentReviewAndDesignsModal
+        open={reviewDesignsModalOpen}
+        initialTab={reviewDesignsTab}
+        issues={linguisticIssues}
+        activeLightThemeId={themeSettings.screenTheme}
+        buttonRadiusClass={buttonRadiusClass}
+        onClose={() => setReviewDesignsModalOpen(false)}
+        onApplySingleFix={handleApplySingleLinguisticFix}
+        onIgnoreIssue={(id) =>
+          setLinguisticIssues((prev) =>
+            prev.map((i) => (i.id === id ? { ...i, status: 'ignored' } : i))
+          )
+        }
+        onApplyAllFixes={handleApplyAllLinguisticFixes}
+        onApplySmartDesign={handleApplySmartDesignPreset}
+      />
+
+      {/* Forms Creation & File Import Studio Modal */}
+      <FormsImportStudioModal
+        open={formsStudioOpen}
+        initialMode={formsStudioInitialMode}
+        buttonRadiusClass={buttonRadiusClass}
+        onClose={() => setFormsStudioOpen(false)}
+        onInsertFormIntoReport={(entry) => {
+          pushUndoSnapshot();
+          setExtras((prev) => ({
+            ...prev,
+            selectedEvaluationForms: [...prev.selectedEvaluationForms, entry],
+            extrasVisibility: { ...prev.extrasVisibility, evaluations: true },
+          }));
+        }}
+        onNotify={showToast}
+      />
+
+      {/* In-Place Inline Floating Editor for Click-to-Edit */}
+      <InlineFloatingEditor
+        target={inlineEditTarget}
+        currentData={activeData}
+        currentStyle={
+          inlineEditTarget
+            ? (extras.blockStyles || {})[inlineEditTarget.blockId]
+            : undefined
+        }
+        buttonRadiusClass={buttonRadiusClass}
+        onClose={() => setInlineEditTarget(null)}
+        onSaveInline={handleSaveInlineFloatingEdit}
+        onOpenFullModal={(t) => {
+          setInlineEditTarget(null);
+          setActiveEditTarget(t);
+        }}
+      />
+
+      {/* Import Logos Modal & Attachments Manager Modal */}
+      <ImportLogosModal
+        open={importLogosModalOpen}
+        currentLogos={importedLogos}
+        onClose={() => setImportLogosModalOpen(false)}
+        onLogosSaved={(cfg) => {
+          setImportedLogos(cfg);
+          showToast('تم حفظ الشعارات وتطبيقها تلقائياً على الشهادات والتقارير ✓');
+        }}
+        onNotify={showToast}
+      />
+
+      <AttachmentsManagerModal
+        open={attachmentsModalOpen}
+        onClose={() => setAttachmentsModalOpen(false)}
+        onNotify={showToast}
       />
 
       {/* All Studio Modals */}

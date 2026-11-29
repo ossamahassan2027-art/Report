@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { toPng } from 'html-to-image';
+import { safeToJpeg, safeToPng } from '../utils/safeHtmlToImage';
 import { jsPDF } from 'jspdf';
 import {
   ArrowDown,
@@ -63,12 +63,14 @@ import {
 import { copyTextToClipboard } from '../utils/storageAndBackup';
 import { SmartAddKind } from '../types/studio';
 import { AtsCheckModal } from './AtsCheckModal';
+import { AttachmentsManagerModal } from './AttachmentsManagerModal';
 import { CvAtsDocument } from './CvAtsDocument';
 import { CvCertificatesModal } from './CvCertificatesModal';
 import { CvImportModal } from './CvImportModal';
 import { CvPhotoModal } from './CvPhotoModal';
 import { CvSmartEnhancerPanel } from './CvSmartEnhancerPanel';
 import { CvTargetSectorPanel } from './CvTargetSectorPanel';
+import { SmartImageEnhancerModal } from './SmartImageEnhancerModal';
 
 export type CvStudioTab =
   | 'new-cv'
@@ -179,6 +181,10 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
   const [enCv, setEnCv] = useState<CvData>(() => loadSavedActiveCvDraft().en);
   const [smartSuiteOpen, setSmartSuiteOpen] = useState<boolean>(true);
   const [exportingPdfBusy, setExportingPdfBusy] = useState<boolean>(false);
+  const [cvExportProgress, setCvExportProgress] = useState<{ percent: number; label: string } | null>(null);
+  const [attachmentsOpen, setAttachmentsOpen] = useState<boolean>(false);
+  const [photoEnhancerOpen, setPhotoEnhancerOpen] = useState<boolean>(false);
+  const [originalCvPhotoUrl, setOriginalCvPhotoUrl] = useState<string | undefined>(undefined);
 
   const [atsModalOpen, setAtsModalOpen] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
@@ -401,48 +407,93 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
       return;
     }
     setExportingPdfBusy(true);
+    setCvExportProgress({ percent: 15, label: 'جاري تجهيز PDF السيرة الذاتية... 15%' });
     try {
-      const dataUrl = await toPng(el, {
-        pixelRatio: 2,
+      await document.fonts.ready;
+      await new Promise((r) => setTimeout(r, 0));
+      setCvExportProgress({ percent: 55, label: 'جاري ضغط الصفحة بجودة عالية... 55%' });
+      const dataUrl = await safeToJpeg(el, {
+        pixelRatio: 1.85,
+        quality: 0.9,
         backgroundColor: '#ffffff',
         cacheBust: true,
       });
+      setCvExportProgress({ percent: 85, label: 'جاري إنشاء ملف PDF... 85%' });
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
         format: 'a4',
+        compress: true,
       });
-      pdf.addImage(dataUrl, 'PNG', 0, 0, 210, 297);
-      const safeName = activeCv.fullName.trim().replace(/\s+/g, '-') || 'Osama-CV';
-      pdf.save(`CV-${safeName}-${cvLanguage}.pdf`);
+      pdf.addImage(dataUrl, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+      const safeName = activeCv.fullName.trim().replace(/[\\/:*?"<>|]/g, '-') || 'Osama-CV';
+      const today = new Date().toISOString().slice(0, 10);
+      pdf.save(`${safeName} - ${today}.pdf`);
+      setCvExportProgress({ percent: 100, label: 'تم تصدير PDF بنجاح 100%' });
       onNotify('تم تصدير ملف PDF قياسي A4 بنجاح ✓');
     } catch {
       window.print();
       onNotify('تم فتح نافذة الطباعة لحفظ PDF');
     } finally {
       setExportingPdfBusy(false);
+      setTimeout(() => setCvExportProgress(null), 1300);
     }
   };
 
   const handleExportPngFile = async () => {
     const el = cvDocRef.current;
     if (!el) return;
+    setCvExportProgress({ percent: 25, label: 'جاري تجهيز صورة PNG... 25%' });
     try {
-      const dataUrl = await toPng(el, {
+      await document.fonts.ready;
+      const dataUrl = await safeToPng(el, {
         pixelRatio: 2.2,
         backgroundColor: '#ffffff',
         cacheBust: true,
       });
       const link = document.createElement('a');
-      const safeName = activeCv.fullName.trim().replace(/\s+/g, '-') || 'CV';
+      const safeName = activeCv.fullName.trim().replace(/[\\/:*?"<>|]/g, '-') || 'CV';
+      const today = new Date().toISOString().slice(0, 10);
       link.href = dataUrl;
-      link.download = `CV-${safeName}-${cvLanguage}.png`;
+      link.download = `${safeName} - ${today}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setCvExportProgress({ percent: 100, label: 'تم تصدير صورة PNG بنجاح 100%' });
       onNotify('تم تصدير صورة السيرة الذاتية عالية الجودة (PNG) ✓');
     } catch {
       onNotify('تعذر تصدير الصورة');
+    } finally {
+      setTimeout(() => setCvExportProgress(null), 1200);
+    }
+  };
+
+  const handleExportJpgFile = async () => {
+    const el = cvDocRef.current;
+    if (!el) return;
+    setCvExportProgress({ percent: 25, label: 'جاري تجهيز صورة JPG... 25%' });
+    try {
+      await document.fonts.ready;
+      const dataUrl = await safeToJpeg(el, {
+        pixelRatio: 2.1,
+        quality: 0.93,
+        backgroundColor: '#ffffff',
+        cacheBust: true,
+      });
+      const link = document.createElement('a');
+      const safeName = activeCv.fullName.trim().replace(/[\\/:*?"<>|]/g, '-') || 'CV';
+      const today = new Date().toISOString().slice(0, 10);
+      link.href = dataUrl;
+      link.download = `${safeName} - ${today}.jpg`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setCvExportProgress({ percent: 100, label: 'تم تصدير صورة JPG بنجاح 100%' });
+      onNotify('تم تصدير صورة السيرة الذاتية (JPG) بنجاح ✓');
+    } catch {
+      onNotify('تعذر تصدير صورة JPG');
+    } finally {
+      setTimeout(() => setCvExportProgress(null), 1200);
     }
   };
 
@@ -2080,7 +2131,7 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
               </div>
             )}
 
-            {/* TAB 5: EXPORT PDF, PNG, WORD, LINK & ATS FORMATS */}
+            {/* TAB 5: EXPORT PDF, PNG, JPG, WORD, LINK & ATS FORMATS */}
             {activeTab === 'export-pdf' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] space-y-1">
@@ -2089,15 +2140,29 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
                     <span>جاهز للتصدير والطباعة بنظام ATS ({atsAudit.score}%)</span>
                   </div>
                   <div className="text-[11px]">
-                    تُصدَّر السيرة الذاتية بملف PDF و Word و PNG ورابط مشاركة وخط واضح قابل للنسخ.
+                    تُصدَّر السيرة الذاتية بملف PDF و Word و PNG و JPG ورابط مشاركة وخط واضح قابل للنسخ.
                   </div>
                 </div>
 
+                {cvExportProgress && (
+                  <div className="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#1E3A8A]">
+                      <span>{cvExportProgress.label}</span>
+                      <span className="tabular-nums-ar">{cvExportProgress.percent}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-white rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#2563EB] transition-all duration-200"
+                        style={{ width: `${cvExportProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  disabled={exportingPdfBusy}
                   onClick={handleExportPdfFile}
-                  className={`w-full min-h-[44px] px-4 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 ${buttonRadiusClass}`}
+                  className={`w-full min-h-[44px] px-4 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer ${buttonRadiusClass}`}
                 >
                   {exportingPdfBusy ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2136,11 +2201,27 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={handleExportJpgFile}
+                    className={`min-h-[38px] px-3 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <FileImage className="w-3.5 h-3.5" />
+                    <span>تصدير صورة JPG</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleCopyShareLink}
                     className={`min-h-[38px] px-3 bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     <span>نسخ رابط مشاركة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentsOpen(true)}
+                    className={`min-h-[38px] px-3 bg-[#ECFDF5] border border-[#6EE7B7] text-[#065F46] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>📎 المرفقات</span>
                   </button>
                   <button
                     type="button"
@@ -2159,6 +2240,17 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
                     <span>نسخ النص بالكامل</span>
                   </button>
                 </div>
+
+                {activeCv.personalPhotoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoEnhancerOpen(true)}
+                    className={`w-full min-h-[38px] px-3 bg-[#F5F3FF] border border-[#DDD6FE] text-[#5B21B6] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <Sparkles className="w-4 h-4 text-[#7C3AED]" />
+                    <span>✨ تحسين ذكي للصورة الشخصية في CV</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2533,6 +2625,7 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
         currentShowPhoto={Boolean(activeCv.showPhotoInCv)}
         buttonRadiusClass={buttonRadiusClass}
         onSavePhoto={(photoUrl, showInCv) => {
+          setOriginalCvPhotoUrl(undefined);
           updateActiveCv({
             ...activeCv,
             personalPhotoDataUrl: photoUrl,
@@ -2545,6 +2638,42 @@ export const CvAtsStudio: React.FC<CvAtsStudioProps> = ({
                 : 'تم حفظ الصورة وإخفاؤها للتوافق التام مع ATS'
               : 'تمت إزالة الصورة الشخصية'
           );
+        }}
+      />
+
+      <AttachmentsManagerModal
+        open={attachmentsOpen}
+        onClose={() => setAttachmentsOpen(false)}
+        onNotify={onNotify}
+      />
+
+      <SmartImageEnhancerModal
+        open={photoEnhancerOpen && Boolean(activeCv.personalPhotoDataUrl)}
+        target={
+          activeCv.personalPhotoDataUrl
+            ? {
+                label: 'الصورة الشخصية في السيرة الذاتية',
+                currentDataUrl: activeCv.personalPhotoDataUrl,
+                originalDataUrl: originalCvPhotoUrl,
+              }
+            : null
+        }
+        onClose={() => setPhotoEnhancerOpen(false)}
+        onSaveEnhanced={(enhanced, preservedOriginal) => {
+          setOriginalCvPhotoUrl(preservedOriginal);
+          updateActiveCv({
+            ...activeCv,
+            personalPhotoDataUrl: enhanced,
+          });
+          onNotify('تم حفظ النسخة المحسنة من الصورة الشخصية ✓');
+        }}
+        onRestoreOriginal={(orig) => {
+          setOriginalCvPhotoUrl(undefined);
+          updateActiveCv({
+            ...activeCv,
+            personalPhotoDataUrl: orig,
+          });
+          onNotify('تمت استعادة الصورة الأصلية ✓');
         }}
       />
     </div>

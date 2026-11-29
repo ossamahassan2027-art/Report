@@ -113,6 +113,7 @@ interface WorkspaceSectionPanelProps {
   onOpenSmartAdd?: (kind: SmartAddKind, draft?: SmartAddDraftItem) => void;
   smartAddDrafts?: SmartAddDraftItem[];
   onDeleteSmartAddDraft?: (id: string) => void;
+  onOpenFormsStudio?: (mode: 'new' | 'import') => void;
 }
 
 const SECTION_META: Record<
@@ -224,6 +225,7 @@ export const WorkspaceSectionPanel: React.FC<WorkspaceSectionPanelProps> = ({
   onOpenSmartAdd,
   smartAddDrafts = [],
   onDeleteSmartAddDraft,
+  onOpenFormsStudio,
 }) => {
   const [cardCollapsed, setCardCollapsed] = useState<boolean>(false);
 
@@ -1639,9 +1641,29 @@ export const WorkspaceSectionPanel: React.FC<WorkspaceSectionPanelProps> = ({
                     </button>
                   ))}
                 </div>
-                <span className="text-xs font-bold text-[#1E3A8A]">
-                  الاستمارات المختارة: {pickedEvalIds.length}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenFormsStudio && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFormsStudio('new')}
+                        className={`min-h-[30px] px-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-bold cursor-pointer ${buttonRadiusClass}`}
+                      >
+                        + استمارة جديدة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFormsStudio('import')}
+                        className={`min-h-[30px] px-2.5 bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer ${buttonRadiusClass}`}
+                      >
+                        📥 استيراد استمارة (Word/PDF/Excel/صورة)
+                      </button>
+                    </>
+                  )}
+                  <span className="text-xs font-bold text-[#1E3A8A]">
+                    الاستمارات المختارة: {pickedEvalIds.length}
+                  </span>
+                </div>
               </div>
 
               <div className="p-4 space-y-3 text-xs">

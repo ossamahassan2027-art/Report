@@ -15,7 +15,6 @@ import {
 } from '../types/clickEdit';
 import { LightThemeDefinition, ReportExtras } from '../types/studio';
 import {
-  CenterEmblem,
   CenterOfficialStamp,
   SignatureFlourish,
 } from './CenterEmblem';
@@ -37,6 +36,8 @@ interface ReportDocumentProps {
   onSelectBlock?: (target: EditTargetDescriptor) => void;
   page1Ref?: React.RefObject<HTMLDivElement | null>;
   page2Ref?: React.RefObject<HTMLDivElement | null>;
+  importedRightLogoUrl?: string;
+  importedLeftLogoUrl?: string;
 }
 
 const SectionHeading: React.FC<{
@@ -86,8 +87,15 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
   onSelectBlock,
   page1Ref,
   page2Ref,
+  importedRightLogoUrl,
+  importedLeftLogoUrl,
 }) => {
   const stylesMap = extras?.blockStyles || {};
+  const hideLogosForProject = data.projectWorkflowMeta?.logosMode === 'none';
+  const effectiveRightLogoUrl = hideLogosForProject ? undefined : importedRightLogoUrl;
+  const effectiveLeftLogoUrl = hideLogosForProject ? undefined : importedLeftLogoUrl;
+  const showTitlePrefix =
+    data.projectWorkflowMeta?.showTitlePrefix !== false && Boolean(data.childTitlePrefix?.trim());
   const sectionOrder: ReportSectionKey[] =
     extras?.sectionOrder && extras.sectionOrder.length > 0
       ? extras.sectionOrder
@@ -246,7 +254,50 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
               style={{ borderColor: `${theme.primary}30` }}
             >
               <div className="flex items-center gap-3">
-                <CenterEmblem color={theme.primary} accent={theme.secondary} size={48} />
+                {effectiveRightLogoUrl && (
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['rightLogo']}
+                    target={{
+                      blockId: 'rightLogo',
+                      label: 'الصورة / الشعار الأيمن',
+                      kind: 'image',
+                      textValue: 'الشعار الأيمن',
+                      dataField: 'embeddedPhotoUrl',
+                      imageDataUrl: data.embeddedPhotoUrl || effectiveRightLogoUrl,
+                    }}
+                  >
+                    <img
+                      src={data.embeddedPhotoUrl || effectiveRightLogoUrl}
+                      alt="الشعار الأيمن"
+                      className="w-[48px] h-[48px] object-contain shrink-0"
+                    />
+                  </EditableBlock>
+                )}
+                {!effectiveRightLogoUrl && data.embeddedPhotoUrl && (
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['embeddedPhoto']}
+                    target={{
+                      blockId: 'embeddedPhoto',
+                      label: 'الصورة المرفقة',
+                      kind: 'image',
+                      textValue: 'الصورة المرفقة',
+                      dataField: 'embeddedPhotoUrl',
+                      imageDataUrl: data.embeddedPhotoUrl,
+                    }}
+                  >
+                    <img
+                      src={data.embeddedPhotoUrl}
+                      alt="صورة"
+                      className="w-[48px] h-[48px] object-cover rounded border shrink-0"
+                    />
+                  </EditableBlock>
+                )}
                 <div>
                   <EditableBlock
                     as="h1"
@@ -272,21 +323,42 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                 </div>
               </div>
 
-              <div className={`${textEndAlign} text-[10px] leading-[1.55] text-[#44403C] tabular-nums-ar shrink-0`}>
-                <div>
-                  <span className="text-[#78716C]">{L.ref}: </span>
-                  <span className="font-semibold text-[#1C1917]">{data.referenceNumber}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                <div className={`${textEndAlign} text-[10px] leading-[1.55] text-[#44403C] tabular-nums-ar shrink-0`}>
+                  <div>
+                    <span className="text-[#78716C]">{L.ref}: </span>
+                    <span className="font-semibold text-[#1C1917]">{data.referenceNumber}</span>
+                  </div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['reportDate']}
+                    target={{
+                      blockId: 'reportDate',
+                      label: 'تاريخ التقرير',
+                      kind: 'date',
+                      textValue: data.reportDate,
+                      dataField: 'reportDate',
+                    }}
+                  >
+                    <span className="text-[#78716C]">{L.date}: </span>
+                    <span className="font-semibold text-[#1C1917]">{data.reportDate}</span>
+                  </EditableBlock>
+                  <div>
+                    <span className="text-[#78716C]">{L.phone}: </span>
+                    <span dir="ltr" className="inline-block font-semibold text-[#1C1917]">
+                      {data.phone}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[#78716C]">{L.date}: </span>
-                  <span className="font-semibold text-[#1C1917]">{data.reportDate}</span>
-                </div>
-                <div>
-                  <span className="text-[#78716C]">{L.phone}: </span>
-                  <span dir="ltr" className="inline-block font-semibold text-[#1C1917]">
-                    {data.phone}
-                  </span>
-                </div>
+                {effectiveLeftLogoUrl && (
+                  <img
+                    src={effectiveLeftLogoUrl}
+                    alt="الشعار الأيسر"
+                    className="w-[48px] h-[48px] object-contain shrink-0"
+                  />
+                )}
               </div>
             </header>
 
@@ -390,11 +462,40 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                         style={{ borderColor: borderSubtle }}
                       >
                         <div className="text-[9.2px] text-[#78716C]">{L.name}</div>
-                        <div
-                          dir="ltr"
-                          className={`font-bold text-[#1C1917] mt-0.5 ${isRtl ? 'text-right' : 'text-left'}`}
-                        >
-                          {data.childName}
+                        <div className="font-bold text-[#1C1917] mt-0.5 flex flex-wrap items-center gap-1">
+                          {showTitlePrefix && (
+                            <EditableBlock
+                              as="span"
+                              editable={clickEditEnabled}
+                              onSelect={onSelectBlock}
+                              override={stylesMap['childTitlePrefix']}
+                              target={{
+                                blockId: 'childTitlePrefix',
+                                label: 'اللقب بجانب الاسم',
+                                kind: 'title-prefix',
+                                textValue: data.childTitlePrefix || '',
+                                dataField: 'childTitlePrefix',
+                              }}
+                              className="font-semibold text-[#475569]"
+                            >
+                              {data.childTitlePrefix}
+                            </EditableBlock>
+                          )}
+                          <EditableBlock
+                            as="span"
+                            editable={clickEditEnabled}
+                            onSelect={onSelectBlock}
+                            override={stylesMap['childName']}
+                            target={{
+                              blockId: 'childName',
+                              label: 'اسم الحالة',
+                              kind: 'paragraph',
+                              textValue: data.childName,
+                              dataField: 'childName',
+                            }}
+                          >
+                            {data.childName}
+                          </EditableBlock>
                         </div>
                       </div>
                       <div
@@ -402,16 +503,44 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                         style={{ borderColor: borderSubtle }}
                       >
                         <div className="text-[9.2px] text-[#78716C]">{L.dob}</div>
-                        <div className="font-bold text-[#1C1917] tabular-nums-ar mt-0.5">
+                        <EditableBlock
+                          as="div"
+                          editable={clickEditEnabled}
+                          onSelect={onSelectBlock}
+                          override={stylesMap['birthDate']}
+                          target={{
+                            blockId: 'birthDate',
+                            label: 'تاريخ الميلاد',
+                            kind: 'date',
+                            textValue: data.birthDate,
+                            dataField: 'birthDate',
+                          }}
+                          className="font-bold text-[#1C1917] tabular-nums-ar mt-0.5"
+                        >
                           {data.birthDate}
-                        </div>
+                        </EditableBlock>
                       </div>
                       <div
                         className={`col-span-2 ${borderSideClass} px-2.5 py-1.5`}
                         style={{ borderColor: borderSubtle }}
                       >
                         <div className="text-[9.2px] text-[#78716C]">{L.age}</div>
-                        <div className="font-bold text-[#1C1917] mt-0.5">{data.age}</div>
+                        <EditableBlock
+                          as="div"
+                          editable={clickEditEnabled}
+                          onSelect={onSelectBlock}
+                          override={stylesMap['age']}
+                          target={{
+                            blockId: 'age',
+                            label: 'العمر',
+                            kind: 'paragraph',
+                            textValue: data.age,
+                            dataField: 'age',
+                          }}
+                          className="font-bold text-[#1C1917] mt-0.5"
+                        >
+                          {data.age}
+                        </EditableBlock>
                       </div>
                       <div className="col-span-5 px-2.5 py-1.5">
                         <div className="text-[9.2px] text-[#78716C]">{L.diag}</div>
@@ -921,36 +1050,96 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                   {data.closingSalutation}
                 </EditableBlock>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[10px]">
-                  <div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['preparedBy']}
+                    target={{
+                      blockId: 'preparedBy',
+                      label: 'اسم معد التقرير',
+                      kind: 'paragraph',
+                      textValue: data.preparedBy,
+                      dataField: 'preparedBy',
+                    }}
+                  >
                     <span className="text-[#78716C]">{L.prep}: </span>
                     <span className="font-bold text-[#1C1917]">{data.preparedBy}</span>
-                  </div>
-                  <div>
+                  </EditableBlock>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['professionalTitle']}
+                    target={{
+                      blockId: 'professionalTitle',
+                      label: 'الوظيفة / الصفة المهنية',
+                      kind: 'role',
+                      textValue: data.professionalTitle,
+                      dataField: 'professionalTitle',
+                    }}
+                  >
                     <span className="text-[#78716C]">{L.role}: </span>
                     <span className="font-bold text-[#1C1917]">{data.professionalTitle}</span>
-                  </div>
+                  </EditableBlock>
                   <div>
                     <span className="text-[#78716C]">{L.center}: </span>
                     <span className="font-semibold text-[#1C1917]">{data.signCenterName}</span>
                   </div>
-                  <div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['signDate']}
+                    target={{
+                      blockId: 'signDate',
+                      label: 'تاريخ الاعتماد',
+                      kind: 'date',
+                      textValue: data.signDate,
+                      dataField: 'signDate',
+                    }}
+                  >
                     <span className="text-[#78716C]">{L.date}: </span>
                     <span className="font-semibold text-[#1C1917] tabular-nums-ar">
                       {data.signDate}
                     </span>
-                  </div>
+                  </EditableBlock>
                 </div>
               </div>
 
               <div className="flex items-center gap-3 shrink-0">
-                <div className="text-center">
+                <EditableBlock
+                  as="div"
+                  editable={clickEditEnabled}
+                  onSelect={onSelectBlock}
+                  override={stylesMap['signatureBlock']}
+                  target={{
+                    blockId: 'signatureBlock',
+                    label: 'التوقيع',
+                    kind: 'signature',
+                    textValue: data.signatureText || data.preparedBy,
+                    dataField: 'signatureText',
+                    imageDataUrl: data.signatureDataUrl,
+                  }}
+                  className="text-center"
+                >
                   <div className="text-[9.5px] text-[#78716C] mb-0.5">{L.sign}</div>
-                  {showStamp ? (
+                  {data.signatureDataUrl ? (
+                    <img
+                      src={data.signatureDataUrl}
+                      alt="التوقيع"
+                      className="h-[34px] w-[105px] object-contain mx-auto"
+                    />
+                  ) : data.signatureText ? (
+                    <div className="font-editorial text-[12px] font-bold text-[#1E3A8A] px-2">
+                      {data.signatureText}
+                    </div>
+                  ) : showStamp ? (
                     <SignatureFlourish color={theme.primary} />
                   ) : (
                     <div className="h-[34px] w-[105px] border-b border-dotted border-[#78716C]" />
                   )}
-                </div>
+                </EditableBlock>
 
                 <div className="text-center min-w-[116px]">
                   {showStamp ? (
@@ -1007,7 +1196,13 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
               style={{ borderColor: `${theme.primary}33` }}
             >
               <div className="flex items-center gap-4">
-                <CenterEmblem color={theme.primary} accent={theme.secondary} size={62} />
+                {effectiveRightLogoUrl && (
+                  <img
+                    src={effectiveRightLogoUrl}
+                    alt="الشعار الأيمن"
+                    className="w-[62px] h-[62px] object-contain shrink-0"
+                  />
+                )}
                 <div>
                   <EditableBlock
                     as="h1"
@@ -1033,21 +1228,42 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                 </div>
               </div>
 
-              <div className={`${textEndAlign} text-[11.5px] leading-[1.7] text-[#44403C] tabular-nums-ar shrink-0`}>
-                <div>
-                  <span className="text-[#78716C]">{L.regNo}: </span>
-                  <span className="font-semibold text-[#1C1917]">{data.referenceNumber}</span>
+              <div className="flex items-center gap-4 shrink-0">
+                <div className={`${textEndAlign} text-[11.5px] leading-[1.7] text-[#44403C] tabular-nums-ar shrink-0`}>
+                  <div>
+                    <span className="text-[#78716C]">{L.regNo}: </span>
+                    <span className="font-semibold text-[#1C1917]">{data.referenceNumber}</span>
+                  </div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['reportDate']}
+                    target={{
+                      blockId: 'reportDate',
+                      label: 'تاريخ التقرير',
+                      kind: 'date',
+                      textValue: data.reportDate,
+                      dataField: 'reportDate',
+                    }}
+                  >
+                    <span className="text-[#78716C]">{L.date}: </span>
+                    <span className="font-semibold text-[#1C1917]">{data.reportDate}</span>
+                  </EditableBlock>
+                  <div>
+                    <span className="text-[#78716C]">{L.phone}: </span>
+                    <span dir="ltr" className="inline-block font-semibold text-[#1C1917]">
+                      {data.phone}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[#78716C]">{L.date}: </span>
-                  <span className="font-semibold text-[#1C1917]">{data.reportDate}</span>
-                </div>
-                <div>
-                  <span className="text-[#78716C]">{L.phone}: </span>
-                  <span dir="ltr" className="inline-block font-semibold text-[#1C1917]">
-                    {data.phone}
-                  </span>
-                </div>
+                {effectiveLeftLogoUrl && (
+                  <img
+                    src={effectiveLeftLogoUrl}
+                    alt="الشعار الأيسر"
+                    className="w-[62px] h-[62px] object-contain shrink-0"
+                  />
+                )}
               </div>
             </header>
 
@@ -1149,11 +1365,40 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                     style={{ borderColor: borderSubtle }}
                   >
                     <div className="text-[11px] text-[#78716C]">{L.name}</div>
-                    <div
-                      dir="ltr"
-                      className={`font-bold text-[#1C1917] mt-0.5 ${isRtl ? 'text-right' : 'text-left'}`}
-                    >
-                      {data.childName}
+                    <div className="font-bold text-[#1C1917] mt-0.5 flex flex-wrap items-center gap-1">
+                      {showTitlePrefix && (
+                        <EditableBlock
+                          as="span"
+                          editable={clickEditEnabled}
+                          onSelect={onSelectBlock}
+                          override={stylesMap['childTitlePrefix']}
+                          target={{
+                            blockId: 'childTitlePrefix',
+                            label: 'اللقب بجانب الاسم',
+                            kind: 'title-prefix',
+                            textValue: data.childTitlePrefix || '',
+                            dataField: 'childTitlePrefix',
+                          }}
+                          className="font-semibold text-[#475569]"
+                        >
+                          {data.childTitlePrefix}
+                        </EditableBlock>
+                      )}
+                      <EditableBlock
+                        as="span"
+                        editable={clickEditEnabled}
+                        onSelect={onSelectBlock}
+                        override={stylesMap['childName']}
+                        target={{
+                          blockId: 'childName',
+                          label: 'اسم الحالة',
+                          kind: 'paragraph',
+                          textValue: data.childName,
+                          dataField: 'childName',
+                        }}
+                      >
+                        {data.childName}
+                      </EditableBlock>
                     </div>
                   </div>
                   <div
@@ -1161,9 +1406,22 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                     style={{ borderColor: borderSubtle }}
                   >
                     <div className="text-[11px] text-[#78716C]">{L.dob}</div>
-                    <div className="font-bold text-[#1C1917] tabular-nums-ar mt-0.5">
+                    <EditableBlock
+                      as="div"
+                      editable={clickEditEnabled}
+                      onSelect={onSelectBlock}
+                      override={stylesMap['birthDate']}
+                      target={{
+                        blockId: 'birthDate',
+                        label: 'تاريخ الميلاد',
+                        kind: 'date',
+                        textValue: data.birthDate,
+                        dataField: 'birthDate',
+                      }}
+                      className="font-bold text-[#1C1917] tabular-nums-ar mt-0.5"
+                    >
                       {data.birthDate}
-                    </div>
+                    </EditableBlock>
                   </div>
                   <div
                     className={`col-span-2 ${borderSideClass} px-3.5 py-2.5`}
@@ -1502,22 +1760,38 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
               style={{ borderColor: `${theme.primary}28` }}
             >
               <div className="flex items-center gap-2.5">
-                <CenterEmblem color={theme.primary} accent={theme.secondary} size={30} />
+                {effectiveRightLogoUrl && (
+                  <img
+                    src={effectiveRightLogoUrl}
+                    alt="الشعار الأيمن"
+                    className="w-[30px] h-[30px] object-contain shrink-0"
+                  />
+                )}
                 <span className="font-editorial text-[14px] font-bold" style={{ color: theme.primary }}>
                   {data.centerName}
                   {L.centerHeaderSuffix}
                 </span>
                 <span>·</span>
                 <span>
-                  {L.runningPrefix}: {data.childName}
+                  {L.runningPrefix}: {showTitlePrefix ? `${data.childTitlePrefix} ` : ''}
+                  {data.childName}
                 </span>
               </div>
-              <div className="tabular-nums-ar">
-                <span>
-                  {L.ref}: {data.referenceNumber}
-                </span>
-                <span className="mx-2">·</span>
-                <span>{data.reportDate}</span>
+              <div className="flex items-center gap-2.5">
+                <div className="tabular-nums-ar">
+                  <span>
+                    {L.ref}: {data.referenceNumber}
+                  </span>
+                  <span className="mx-2">·</span>
+                  <span>{data.reportDate}</span>
+                </div>
+                {effectiveLeftLogoUrl && (
+                  <img
+                    src={effectiveLeftLogoUrl}
+                    alt="الشعار الأيسر"
+                    className="w-[30px] h-[30px] object-contain shrink-0"
+                  />
+                )}
               </div>
             </header>
 
@@ -1743,19 +2017,55 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
             >
               <div className="flex items-center justify-between gap-6">
                 <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-[12px] flex-1">
-                  <div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['preparedBy']}
+                    target={{
+                      blockId: 'preparedBy',
+                      label: 'اسم معد التقرير',
+                      kind: 'paragraph',
+                      textValue: data.preparedBy,
+                      dataField: 'preparedBy',
+                    }}
+                  >
                     <div className="text-[11px] text-[#78716C]">{L.prep}</div>
                     <div className="font-bold text-[#1C1917] mt-0.5">{data.preparedBy}</div>
-                  </div>
-                  <div>
+                  </EditableBlock>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['professionalTitle']}
+                    target={{
+                      blockId: 'professionalTitle',
+                      label: 'الوظيفة / الصفة المهنية',
+                      kind: 'role',
+                      textValue: data.professionalTitle,
+                      dataField: 'professionalTitle',
+                    }}
+                  >
                     <div className="text-[11px] text-[#78716C]">{L.role}</div>
                     <div className="font-bold text-[#1C1917] mt-0.5">{data.professionalTitle}</div>
-                  </div>
+                  </EditableBlock>
                   <div>
                     <div className="text-[11px] text-[#78716C]">{L.center}</div>
                     <div className="font-semibold text-[#1C1917] mt-0.5">{data.signCenterName}</div>
                   </div>
-                  <div>
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['signDate']}
+                    target={{
+                      blockId: 'signDate',
+                      label: 'تاريخ الاعتماد',
+                      kind: 'date',
+                      textValue: data.signDate,
+                      dataField: 'signDate',
+                    }}
+                  >
                     <div className="text-[11px] text-[#78716C]">
                       {L.date} · {L.phone}
                     </div>
@@ -1765,18 +2075,42 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({
                         {data.phone}
                       </span>
                     </div>
-                  </div>
+                  </EditableBlock>
                 </div>
 
                 <div className="flex items-center gap-6 shrink-0">
-                  <div className="text-center">
+                  <EditableBlock
+                    as="div"
+                    editable={clickEditEnabled}
+                    onSelect={onSelectBlock}
+                    override={stylesMap['signatureBlock']}
+                    target={{
+                      blockId: 'signatureBlock',
+                      label: 'التوقيع',
+                      kind: 'signature',
+                      textValue: data.signatureText || data.preparedBy,
+                      dataField: 'signatureText',
+                      imageDataUrl: data.signatureDataUrl,
+                    }}
+                    className="text-center"
+                  >
                     <div className="text-[11px] text-[#78716C] mb-1.5">{L.sign}</div>
-                    {showStamp ? (
+                    {data.signatureDataUrl ? (
+                      <img
+                        src={data.signatureDataUrl}
+                        alt="التوقيع"
+                        className="h-[36px] w-[110px] object-contain mx-auto"
+                      />
+                    ) : data.signatureText ? (
+                      <div className="font-editorial text-[13px] font-bold text-[#1E3A8A] px-2">
+                        {data.signatureText}
+                      </div>
+                    ) : showStamp ? (
                       <SignatureFlourish color={theme.primary} />
                     ) : (
                       <div className="h-[36px] w-[110px] border-b border-dotted border-[#78716C]" />
                     )}
-                  </div>
+                  </EditableBlock>
                   <div className="text-center min-w-[136px]">
                     {showStamp ? (
                       <CenterOfficialStamp

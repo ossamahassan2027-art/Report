@@ -21,6 +21,8 @@ interface OfficialCertificateCanvasProps {
   showQrOnCard?: boolean;
   customSignatureImageUrl?: string;
   customStampImageUrl?: string;
+  importedRightLogoUrl?: string;
+  importedLeftLogoUrl?: string;
   coreBlocksOverride?: Partial<Record<CoreElementKey, CoreBlockStyleOverride>>;
   onSelectElement?: (id: string | null) => void;
   onSelectTarget?: (target: CertSelectionTarget | null) => void;
@@ -48,6 +50,8 @@ export const OfficialCertificateCanvas: React.FC<OfficialCertificateCanvasProps>
   showQrOnCard = true,
   customSignatureImageUrl,
   customStampImageUrl,
+  importedRightLogoUrl,
+  importedLeftLogoUrl,
   coreBlocksOverride,
   onSelectElement,
   onSelectTarget,
@@ -362,8 +366,10 @@ export const OfficialCertificateCanvas: React.FC<OfficialCertificateCanvasProps>
 
   const rightLogoOv = getCoreOverride('right-logo');
   const leftLogoOv = getCoreOverride('left-logo');
-  const resolvedRightLogo = rightLogoOv.imageDataUrl || template.rightLogoDataUrl || '';
-  const resolvedLeftLogo = leftLogoOv.imageDataUrl || template.leftLogoDataUrl || '';
+  const resolvedRightLogo =
+    rightLogoOv.imageDataUrl || importedRightLogoUrl || template.rightLogoDataUrl || '';
+  const resolvedLeftLogo =
+    leftLogoOv.imageDataUrl || importedLeftLogoUrl || template.leftLogoDataUrl || '';
 
   const headerOv = getCoreOverride('header-title');
   const starsOv = getCoreOverride('stars');
@@ -562,31 +568,31 @@ export const OfficialCertificateCanvas: React.FC<OfficialCertificateCanvasProps>
                           }}
                         />
                       ) : (
-                        <div
-                          className={`w-[96px] h-[92px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center p-1.5 text-center ${
-                            interactive
-                              ? 'border-[#93C5FD] bg-[#EFF6FF]/70 text-[#1E3A8A]'
-                              : 'border-[#E2E8F0] bg-transparent text-[#94A3B8]'
-                          }`}
-                        >
-                          <ImagePlus className="w-5 h-5 mb-0.5 opacity-80" />
-                          <span className="text-[8.5px] font-bold leading-tight">
-                            {interactive
-                              ? 'مكان الشعار الأيمن\nاضغط لرفع الشعار الحقيقي'
-                              : 'مكان الشعار الأيمن'}
-                          </span>
+                        <div className="w-[96px] h-[92px] flex flex-col items-center justify-center p-1.5 text-center opacity-0 hover:opacity-100 transition-opacity border border-dashed border-transparent hover:border-[#93C5FD] rounded-xl">
+                          {interactive && (
+                            <>
+                              <ImagePlus className="w-5 h-5 mb-0.5 text-[#1E3A8A] opacity-75" />
+                              <span className="text-[8.5px] font-bold leading-tight text-[#1E3A8A]">
+                                مكان الشعار الأيمن (فارغ)
+                              </span>
+                            </>
+                          )}
                         </div>
                       )}
-                      <div
-                        className="mt-1 text-[12px] font-extrabold leading-tight"
-                        style={{ color: rightLogoOv.color || style.titleColor }}
-                      >
-                        {rightLogoOv.textOverride || template.rightEntityTitle}
-                      </div>
-                      {template.rightEntitySub && (
-                        <div className="text-[11px] font-bold text-[#B71C1C]">
-                          {template.rightEntitySub}
-                        </div>
+                      {resolvedRightLogo && (
+                        <>
+                          <div
+                            className="mt-1 text-[12px] font-extrabold leading-tight"
+                            style={{ color: rightLogoOv.color || style.titleColor }}
+                          >
+                            {rightLogoOv.textOverride || template.rightEntityTitle}
+                          </div>
+                          {template.rightEntitySub && (
+                            <div className="text-[11px] font-bold text-[#B71C1C]">
+                              {template.rightEntitySub}
+                            </div>
+                          )}
+                        </>
                       )}
                     </>
                   )}
@@ -690,31 +696,31 @@ export const OfficialCertificateCanvas: React.FC<OfficialCertificateCanvasProps>
                           }}
                         />
                       ) : (
-                        <div
-                          className={`w-[96px] h-[92px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center p-1.5 text-center ${
-                            interactive
-                              ? 'border-[#93C5FD] bg-[#EFF6FF]/70 text-[#1E3A8A]'
-                              : 'border-[#E2E8F0] bg-transparent text-[#94A3B8]'
-                          }`}
-                        >
-                          <ImagePlus className="w-5 h-5 mb-0.5 opacity-80" />
-                          <span className="text-[8.5px] font-bold leading-tight">
-                            {interactive
-                              ? 'مكان الشعار الأيسر\nاضغط لرفع الشعار الحقيقي'
-                              : 'مكان الشعار الأيسر'}
-                          </span>
+                        <div className="w-[96px] h-[92px] flex flex-col items-center justify-center p-1.5 text-center opacity-0 hover:opacity-100 transition-opacity border border-dashed border-transparent hover:border-[#93C5FD] rounded-xl">
+                          {interactive && (
+                            <>
+                              <ImagePlus className="w-5 h-5 mb-0.5 text-[#1E3A8A] opacity-75" />
+                              <span className="text-[8.5px] font-bold leading-tight text-[#1E3A8A]">
+                                مكان الشعار الأيسر (فارغ)
+                              </span>
+                            </>
+                          )}
                         </div>
                       )}
-                      <div
-                        className="mt-1 text-[12px] font-extrabold leading-tight"
-                        style={{ color: leftLogoOv.color || style.titleColor }}
-                      >
-                        {leftLogoOv.textOverride || template.leftEntityTitle}
-                      </div>
-                      {template.leftEntitySub && (
-                        <div className="text-[11px] font-bold text-[#0288D1]">
-                          {template.leftEntitySub}
-                        </div>
+                      {resolvedLeftLogo && (
+                        <>
+                          <div
+                            className="mt-1 text-[12px] font-extrabold leading-tight"
+                            style={{ color: leftLogoOv.color || style.titleColor }}
+                          >
+                            {leftLogoOv.textOverride || template.leftEntityTitle}
+                          </div>
+                          {template.leftEntitySub && (
+                            <div className="text-[11px] font-bold text-[#0288D1]">
+                              {template.leftEntitySub}
+                            </div>
+                          )}
+                        </>
                       )}
                     </>
                   )}
@@ -765,9 +771,9 @@ export const OfficialCertificateCanvas: React.FC<OfficialCertificateCanvasProps>
                   >
                     {nameOv.textOverride
                       ? nameOv.textOverride
-                      : template.kind === 'statement'
-                        ? `السيد / ${cleanName}`
-                        : `الأستاذ / ${cleanName}`}
+                      : recipient.titlePrefix && recipient.titlePrefix.trim()
+                        ? `${recipient.titlePrefix.trim()} ${cleanName}`
+                        : cleanName}
                   </div>
                   {!hasExactPhotoFrame && (
                     <div

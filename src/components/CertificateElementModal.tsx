@@ -32,6 +32,7 @@ import {
   CoreElementKey,
 } from '../types/certificates';
 import { CV_FONT_OPTIONS, CvFontId } from '../types/cv';
+import { SmartImageEnhancerModal } from './SmartImageEnhancerModal';
 
 export type ModalTabId = 'text' | 'font' | 'geometry' | 'image' | 'extra';
 
@@ -41,6 +42,7 @@ export interface UnifiedModalDraft {
   freeId?: string;
   label: string;
   text: string;
+  titlePrefix?: string;
   fontSizePx: number;
   fontId: CvFontId;
   color: string;
@@ -214,8 +216,9 @@ export const CertificateElementModal: React.FC<CertificateElementModalProps> = (
   const [variantIndex, setVariantIndex] = useState<number>(0);
   const [showPresets, setShowPresets] = useState<boolean>(false);
 
-  // Image cropping sub-panel state (percentages 0..100)
+  // Image cropping & smart image enhancement state
   const [cropOpen, setCropOpen] = useState<boolean>(false);
+  const [enhancerOpen, setEnhancerOpen] = useState<boolean>(false);
   const [cropBox, setCropBox] = useState<{ x: number; y: number; w: number; h: number }>({
     x: 10,
     y: 10,
@@ -380,6 +383,43 @@ export const CertificateElementModal: React.FC<CertificateElementModalProps> = (
           {/* TAB 1: TEXT */}
           {activeTab === 'text' && (
             <div className="space-y-3">
+              {localDraft.coreKey === 'recipient-name' && (
+                <div className="p-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] space-y-2">
+                  <label className="block font-bold text-[#1E3A8A]">
+                    اللقب (اختياري — يُترك فارغاً إذا أردت إظهار الاسم فقط):
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={localDraft.titlePrefix || ''}
+                      onChange={(e) => patchDraft({ titlePrefix: e.target.value })}
+                      placeholder="بدون لقب (مثال: د / أو أ / أو م /)"
+                      className="flex-1 min-w-[160px] min-h-[34px] px-2.5 border border-[#93C5FD] rounded-lg bg-white font-bold"
+                    />
+                    {['د /', 'أ /', 'م /', 'م. /', 'أستاذ /', 'أستاذة /', 'السيد /'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => patchDraft({ titlePrefix: preset })}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                          (localDraft.titlePrefix || '').trim() === preset
+                            ? 'bg-[#1E3A8A] text-white border-[#1E3A8A]'
+                            : 'bg-white text-[#1E3A8A] border-[#CBD5E1]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ titlePrefix: '' })}
+                      className="px-2 py-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-[11px] font-bold cursor-pointer"
+                    >
+                      بدون لقب
+                    </button>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block font-bold text-[#0F172A] mb-1.5">
                   النص / المحتوى الحالي:
@@ -857,6 +897,14 @@ export const CertificateElementModal: React.FC<CertificateElementModalProps> = (
                   <>
                     <button
                       type="button"
+                      onClick={() => setEnhancerOpen(true)}
+                      className="min-h-[38px] px-3 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>✨ تحسين ذكي</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setCropOpen((p) => !p)}
                       className="min-h-[38px] px-3 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
@@ -1186,6 +1234,31 @@ export const CertificateElementModal: React.FC<CertificateElementModalProps> = (
           </button>
         </div>
       </div>
+
+      <SmartImageEnhancerModal
+        open={enhancerOpen}
+        target={
+          localDraft.imageDataUrl
+            ? {
+                label: localDraft.label,
+                currentDataUrl: localDraft.imageDataUrl,
+                originalDataUrl: localDraft.originalImageDataUrl,
+              }
+            : null
+        }
+        onClose={() => setEnhancerOpen(false)}
+        onSaveEnhanced={(enhancedUrl, preservedOriginal) => {
+          patchDraft({
+            imageDataUrl: enhancedUrl,
+            originalImageDataUrl: localDraft.originalImageDataUrl || preservedOriginal,
+          });
+          setEnhancerOpen(false);
+        }}
+        onRestoreOriginal={(origUrl) => {
+          patchDraft({ imageDataUrl: origUrl });
+          setEnhancerOpen(false);
+        }}
+      />
     </div>
   );
 };

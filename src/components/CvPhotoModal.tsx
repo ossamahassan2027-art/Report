@@ -5,10 +5,13 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
+  RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { SmartImageEnhancerModal } from './SmartImageEnhancerModal';
 
 interface CvPhotoModalProps {
   open: boolean;
@@ -28,6 +31,8 @@ export const CvPhotoModal: React.FC<CvPhotoModalProps> = ({
   onSavePhoto,
 }) => {
   const [photoDraft, setPhotoDraft] = useState<string | undefined>(currentPhotoUrl);
+  const [originalPhotoUrl, setOriginalPhotoUrl] = useState<string | undefined>(undefined);
+  const [enhancerOpen, setEnhancerOpen] = useState(false);
   const [showInCvDraft, setShowInCvDraft] = useState<boolean>(currentShowPhoto);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [dragging, setDragging] = useState(false);
@@ -36,6 +41,7 @@ export const CvPhotoModal: React.FC<CvPhotoModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setPhotoDraft(currentPhotoUrl);
+    setOriginalPhotoUrl(undefined);
     setShowInCvDraft(currentShowPhoto);
     setErrorMsg('');
 
@@ -64,6 +70,7 @@ export const CvPhotoModal: React.FC<CvPhotoModalProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       setPhotoDraft(String(reader.result || ''));
+      setOriginalPhotoUrl(undefined);
       setShowInCvDraft(true);
     };
     reader.onerror = () => setErrorMsg('تعذر قراءة الصورة المحددة.');
@@ -191,17 +198,41 @@ export const CvPhotoModal: React.FC<CvPhotoModalProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPhotoDraft(undefined);
-                  setShowInCvDraft(false);
-                }}
-                className={`min-h-[34px] px-2.5 border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>إزالة</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEnhancerOpen(true)}
+                  className={`min-h-[34px] px-2.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>✨ تحسين ذكي</span>
+                </button>
+                {originalPhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoDraft(originalPhotoUrl);
+                      setOriginalPhotoUrl(undefined);
+                    }}
+                    className={`min-h-[34px] px-2.5 border border-[#F59E0B] bg-white text-[#92400E] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>الأصل</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoDraft(undefined);
+                    setOriginalPhotoUrl(undefined);
+                    setShowInCvDraft(false);
+                  }}
+                  className={`min-h-[34px] px-2.5 border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] font-bold inline-flex items-center gap-1 cursor-pointer ${buttonRadiusClass}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>إزالة</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -227,6 +258,28 @@ export const CvPhotoModal: React.FC<CvPhotoModalProps> = ({
           </button>
         </div>
       </div>
+
+      <SmartImageEnhancerModal
+        open={enhancerOpen && Boolean(photoDraft)}
+        target={
+          photoDraft
+            ? {
+                label: 'الصورة الشخصية للسيرة الذاتية',
+                currentDataUrl: photoDraft,
+                originalDataUrl: originalPhotoUrl,
+              }
+            : null
+        }
+        onClose={() => setEnhancerOpen(false)}
+        onSaveEnhanced={(enhanced, preservedOrig) => {
+          setPhotoDraft(enhanced);
+          setOriginalPhotoUrl(preservedOrig);
+        }}
+        onRestoreOriginal={(orig) => {
+          setPhotoDraft(orig);
+          setOriginalPhotoUrl(undefined);
+        }}
+      />
     </div>
   );
 };

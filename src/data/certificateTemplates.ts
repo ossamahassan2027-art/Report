@@ -35,6 +35,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-1',
     serial: 'CERT-2026-001',
+    titlePrefix: 'السيد /',
     fullName: 'الزهراء سامى محمد الشلوفى',
     roleOrCourse: 'اخصائي تخاطب - مدير فنى من ١/٧/٢٠٢٥',
     branch: 'بريم بكوم حماده',
@@ -47,6 +48,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-2',
     serial: 'CERT-2026-002',
+    titlePrefix: 'السيد /',
     fullName: 'نور رضا محمد فاضل',
     roleOrCourse: 'اخصائية تكامل حسي',
     branch: 'الابعادية',
@@ -59,6 +61,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-3',
     serial: 'CERT-2026-003',
+    titlePrefix: 'السيد /',
     fullName: 'جهاد جمعه على ابراهيم',
     roleOrCourse: 'اخصائية تخاطب',
     branch: 'الابعادية',
@@ -71,6 +74,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-4',
     serial: 'CERT-2026-004',
+    titlePrefix: 'السيد /',
     fullName: 'ايمان خليل عبدالمنعم ايوب',
     roleOrCourse: 'أخصائية تنميه مهارات',
     branch: 'الابعادية',
@@ -83,6 +87,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-5',
     serial: 'CERT-2026-005',
+    titlePrefix: 'السيد /',
     fullName: 'ماريز كرم عطيه زكي',
     roleOrCourse: 'أخصائية تخاطب',
     branch: 'الابعادية',
@@ -95,6 +100,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-6',
     serial: 'CERT-2026-006',
+    titlePrefix: 'السيد /',
     fullName: 'نيره أحمد سعد سعد الأشقر',
     roleOrCourse: 'اخصائيه تنميه مهارات',
     branch: 'الابعادية',
@@ -107,6 +113,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-7',
     serial: 'CERT-2026-007',
+    titlePrefix: 'السيد /',
     fullName: 'محمد السيد فوزي محمد الخوليه',
     roleOrCourse: 'اخصائي نفسي',
     branch: 'بريم بكوم حماده',
@@ -119,6 +126,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-8',
     serial: 'CERT-2026-008',
+    titlePrefix: 'السيد /',
     fullName: 'نهاد مدحت مخيمر ابوزيد العيسوي',
     roleOrCourse: 'اخصائية تنمية مهارات',
     branch: 'بريم بكوم حماده',
@@ -131,6 +139,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-9',
     serial: 'CERT-2026-009',
+    titlePrefix: 'السيد /',
     fullName: 'اشرقت يوسف حامد جنيدي',
     roleOrCourse: 'اخصائية تنمية مهارات',
     branch: 'بريم بكوم حماده',
@@ -143,6 +152,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-10',
     serial: 'CERT-2026-010',
+    titlePrefix: 'السيد /',
     fullName: 'دينا ناصر عبد العاطي الجمل',
     roleOrCourse: 'اخصائية تخاطب',
     branch: 'ايتاي البارود',
@@ -155,6 +165,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-11',
     serial: 'CERT-2026-011',
+    titlePrefix: 'السيد /',
     fullName: 'دينا أشرف جمال أيوب',
     roleOrCourse: 'أخصائية تخاطب',
     branch: 'بريم بكوم حماده',
@@ -167,6 +178,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-12',
     serial: 'CERT-2026-012',
+    titlePrefix: 'السيد /',
     fullName: 'هايدي سليمان يوسف ابوراجح',
     roleOrCourse: 'اخصائيه تربيه خاصه',
     branch: 'ايتاي البارود',
@@ -179,6 +191,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-13',
     serial: 'CERT-2026-013',
+    titlePrefix: 'السيد /',
     fullName: 'ندي عماد عبد الرحمن محمود',
     roleOrCourse: 'اخصائيه تخاطب',
     branch: 'ايتاي البارود',
@@ -191,6 +204,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-14',
     serial: 'CERT-2026-014',
+    titlePrefix: 'السيد /',
     fullName: 'احمد امين عامر',
     roleOrCourse: 'اخصائي تخاطب',
     branch: 'ايتاي البارود',
@@ -203,6 +217,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-15',
     serial: 'CERT-2026-015',
+    titlePrefix: 'السيد /',
     fullName: 'ايه احمد ابراهيم جمعه',
     roleOrCourse: 'اخصائيه تربيه خاصه',
     branch: 'ايتاي البارود',
@@ -215,6 +230,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-16',
     serial: 'CERT-2026-016',
+    titlePrefix: 'السيد /',
     fullName: 'مي جمال محمد ابو الفتح',
     roleOrCourse: 'اخصائي تكامل حسي',
     branch: 'ايتاي البارود',
@@ -227,6 +243,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-17',
     serial: 'CERT-2026-017',
+    titlePrefix: 'السيد /',
     fullName: 'محمود سمير محمود',
     roleOrCourse: 'اخصائي نفسي',
     branch: 'ايتاي البارود',
@@ -239,6 +256,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-18',
     serial: 'CERT-2026-018',
+    titlePrefix: 'السيد /',
     fullName: 'مي محمد محمد عيدريشة',
     roleOrCourse: 'المدير الاداري والفني بمركز رشيد للتأهيل',
     branch: 'رشيد',
@@ -251,6 +269,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-19',
     serial: 'CERT-2026-019',
+    titlePrefix: 'السيد /',
     fullName: 'رحيق خالد سعد غالي',
     roleOrCourse: 'أخصائي نفسي ومقاييس بمركز رشيد للتأهيل',
     branch: 'رشيد',
@@ -263,6 +282,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-20',
     serial: 'CERT-2026-020',
+    titlePrefix: 'السيد /',
     fullName: 'هدير محمد بحر الأمين',
     roleOrCourse: 'أخصائي تخاطب بمركز رشيد للتأهيل',
     branch: 'رشيد',
@@ -275,6 +295,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-21',
     serial: 'CERT-2026-021',
+    titlePrefix: 'السيد /',
     fullName: 'اسراء سعيد أبو النصر عباس أبو عامر',
     roleOrCourse: 'اخصائي تنمية مهارات بمركز رشيد للتأهيل',
     branch: 'رشيد',
@@ -287,6 +308,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-22',
     serial: 'CERT-2026-022',
+    titlePrefix: 'السيد /',
     fullName: 'ريهام سيد عبد الحميد الرشيدي',
     roleOrCourse: 'أخصائي تخاطب بمركز رشيد للتأهيل',
     branch: 'رشيد',
@@ -299,6 +321,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-23',
     serial: 'CERT-2026-023',
+    titlePrefix: 'السيد /',
     fullName: 'انتصار احمد خليفه',
     roleOrCourse: 'اخصائيه تربيه خاصه - وحاليا مدير مركز',
     branch: 'ايتاي البارود',
@@ -311,6 +334,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-24',
     serial: 'CERT-2026-024',
+    titlePrefix: 'السيد /',
     fullName: 'اسامه حسن على الصماد',
     roleOrCourse: 'المدير الفني والإداري للمركز',
     branch: 'الابعادية',
@@ -323,6 +347,7 @@ export const DEFAULT_OFFICIAL_BEHEIRA_RECIPIENTS: CertRecipientRow[] = [
   {
     id: 'rec-beheira-25',
     serial: 'CERT-2026-025',
+    titlePrefix: 'السيد /',
     fullName: 'محمد حنفي زويل',
     roleOrCourse: 'اخصائي تأهيل',
     branch: 'الابعادية',

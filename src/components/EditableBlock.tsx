@@ -37,10 +37,21 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
 
   const canClick = Boolean(editable && onSelect);
 
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!canClick || !onSelect) return;
     e.stopPropagation();
-    onSelect(target);
+    const r = e.currentTarget.getBoundingClientRect();
+    onSelect({
+      ...target,
+      anchorRect: {
+        top: r.top,
+        left: r.left,
+        right: r.right,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      },
+    });
   };
 
   const combinedClass = canClick

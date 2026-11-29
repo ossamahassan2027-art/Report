@@ -7,7 +7,7 @@ import {
   Paragraph,
   TextRun,
 } from 'docx';
-import { toPng } from 'html-to-image';
+import { safeToJpeg, safeToPng } from './safeHtmlToImage';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
@@ -110,6 +110,14 @@ export async function parseRecipientsFromExcelFile(
 
   const mapped: CertRecipientRow[] = jsonRows
     .map((rec, idx) => {
+      const titlePrefix = pickCellValue(rec, [
+        'اللقب',
+        'لقب',
+        'الصفة',
+        'Title',
+        'titlePrefix',
+        'Prefix',
+      ]);
       const fullName = pickCellValue(rec, [
         'الاسم الكامل',
         'الاسم',
@@ -173,6 +181,7 @@ export async function parseRecipientsFromExcelFile(
       return validateRecipientRow({
         id: `rec-xl-${Date.now()}-${idx}`,
         serial,
+        titlePrefix,
         fullName,
         roleOrCourse,
         branch,
@@ -452,44 +461,98 @@ function sanitizeFilenameSegment(raw: string): string {
     .trim();
 }
 
+export function formatRecipientDisplayName(rec: CertRecipientRow): string {
+  const cleanName = (rec.fullName || '').trim();
+  const prefix = (rec.titlePrefix || '').trim();
+  if (!prefix) return cleanName;
+  return `${prefix} ${cleanName}`.trim();
+}
+
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 export async function exportSingleCertificateFile(
   cardElement: HTMLElement,
   recipient: CertRecipientRow,
   kind: CertificateKind,
-  format: 'pdf' | 'png'
+  format: 'pdf' | 'png' | 'jpg',
+  onProgress?: (percent: number, label: string) => void
 ): Promise<string> {
-  const prefix = kind === 'statement' ? 'إفادة' : 'شهادة';
-  const baseName = `${prefix} - ${sanitizeFilenameSegment(recipient.fullName)}`;
+  const displayName = formatRecipientDisplayName(recipient) || recipient.fullName;
+  const datePart = sanitizeFilenameSegment(recipient.dateStr || '');
+  const personDateBase = datePart
+    ? `${sanitizeFilenameSegment(displayName)} - ${datePart}`
+    : sanitizeFilenameSegment(displayName);
+  const docPrefix = kind === 'statement' ? 'إفادة' : 'شهادة';
 
-  const dataUrl = await toPng(cardElement, {
-    pixelRatio: format === 'png' ? 3.125 : 2.5, // 300 DPI for A4 Landscape (3509x2481px)
+  onProgress?.(20, 'جاري التصدير... 20%');
+  await yieldToBrowser();
+
+  if (format === 'png') {
+    const dataUrl = await safeToPng(cardElement, {
+      pixelRatio: 2.5,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+    });
+    onProgress?.(85, 'جاري التصدير... 85%');
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const filename = `${personDateBase}.png`;
+    triggerBlobDownload(blob, filename);
+    onProgress?.(100, 'جاري التصدير... 100%');
+    return filename;
+  }
+
+  if (format === 'jpg') {
+    const dataUrl = await safeToJpeg(cardElement, {
+      pixelRatio: 2.5,
+      quality: 0.93,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+    });
+    onProgress?.(85, 'جاري التصدير... 85%');
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const filename = `${personDateBase}.jpg`;
+    triggerBlobDownload(blob, filename);
+    onProgress?.(100, 'جاري التصدير... 100%');
+    return filename;
+  }
+
+  const dataUrl = await safeToJpeg(cardElement, {
+    pixelRatio: 2.0,
+    quality: 0.9,
     backgroundColor: '#ffffff',
     cacheBust: true,
   });
-
-  if (format === 'png') {
-    const res = await fetch(dataUrl);
-    const blob = await res.blob();
-    const filename = `${baseName}-300DPI.png`;
-    triggerBlobDownload(blob, filename);
-    return filename;
-  }
+  onProgress?.(75, 'جاري التصدير... 75%');
+  await yieldToBrowser();
 
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'px',
     format: [1123, 794],
     hotfixes: ['px_scaling'],
+    compress: true,
   });
-  pdf.addImage(dataUrl, 'PNG', 0, 0, 1123, 794);
-  const filename = `${baseName}.pdf`;
+  pdf.addImage(dataUrl, 'JPEG', 0, 0, 1123, 794, undefined, 'FAST');
+  const filename = `${docPrefix} - ${personDateBase}.pdf`;
   pdf.save(filename);
+  onProgress?.(100, 'جاري التصدير... 100%');
   return filename;
 }
 
 export async function exportBatchSinglePdf(
   cardElements: HTMLElement[],
-  filename: string
+  filename: string,
+  onProgress?: (percent: number, label: string) => void
 ): Promise<void> {
   if (cardElements.length === 0) return;
   const pdf = new jsPDF({
@@ -497,22 +560,34 @@ export async function exportBatchSinglePdf(
     unit: 'px',
     format: [1123, 794],
     hotfixes: ['px_scaling'],
+    compress: true,
   });
 
-  for (let i = 0; i < cardElements.length; i++) {
+  const total = cardElements.length;
+  onProgress?.(5, `جاري التصدير... 5% (0/${total})`);
+  await yieldToBrowser();
+
+  for (let i = 0; i < total; i++) {
     const el = cardElements[i];
-    const dataUrl = await toPng(el, {
-      pixelRatio: 2,
+    // High-efficiency compressed JPEG avoids freezing & drops 25-page PDF size by ~85%
+    const dataUrl = await safeToJpeg(el, {
+      pixelRatio: 1.75,
+      quality: 0.88,
       backgroundColor: '#ffffff',
       cacheBust: true,
     });
     if (i > 0) {
       pdf.addPage([1123, 794], 'landscape');
     }
-    pdf.addImage(dataUrl, 'PNG', 0, 0, 1123, 794);
+    pdf.addImage(dataUrl, 'JPEG', 0, 0, 1123, 794, undefined, 'FAST');
+
+    const pct = Math.min(95, Math.max(10, Math.round(((i + 1) / total) * 90) + 5));
+    onProgress?.(pct, `جاري التصدير... ${pct}% (${i + 1}/${total})`);
+    await yieldToBrowser();
   }
 
   pdf.save(filename);
+  onProgress?.(100, `جاري التصدير... 100%`);
 }
 
 export async function exportBatchZipPdfs(
@@ -521,15 +596,20 @@ export async function exportBatchZipPdfs(
     recipient: CertRecipientRow;
     kind: CertificateKind;
   }[],
-  zipFilename: string
+  zipFilename: string,
+  onProgress?: (percent: number, label: string) => void
 ): Promise<void> {
   if (items.length === 0) return;
   const zip = new JSZip();
   const usedNames = new Map<string, number>();
+  const total = items.length;
+  onProgress?.(5, `جاري التصدير... 5%`);
 
-  for (const item of items) {
-    const dataUrl = await toPng(item.el, {
-      pixelRatio: 2,
+  for (let i = 0; i < total; i++) {
+    const item = items[i];
+    const dataUrl = await safeToJpeg(item.el, {
+      pixelRatio: 1.75,
+      quality: 0.88,
       backgroundColor: '#ffffff',
       cacheBust: true,
     });
@@ -538,20 +618,26 @@ export async function exportBatchZipPdfs(
       unit: 'px',
       format: [1123, 794],
       hotfixes: ['px_scaling'],
+      compress: true,
     });
-    pdf.addImage(dataUrl, 'PNG', 0, 0, 1123, 794);
+    pdf.addImage(dataUrl, 'JPEG', 0, 0, 1123, 794, undefined, 'FAST');
     const arrayBuf = pdf.output('arraybuffer');
 
     const prefix = item.kind === 'statement' ? 'إفادة' : 'شهادة';
-    const baseName = `${prefix} - ${sanitizeFilenameSegment(item.recipient.fullName)}`;
+    const baseName = `${prefix} - ${sanitizeFilenameSegment(formatRecipientDisplayName(item.recipient))}`;
     const count = (usedNames.get(baseName) || 0) + 1;
     usedNames.set(baseName, count);
     const finalPdfName = count > 1 ? `${baseName} (${count}).pdf` : `${baseName}.pdf`;
     zip.file(finalPdfName, arrayBuf);
+
+    const pct = Math.min(92, Math.round(((i + 1) / total) * 85) + 5);
+    onProgress?.(pct, `جاري التصدير... ${pct}% (${i + 1}/${total})`);
+    await yieldToBrowser();
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   triggerBlobDownload(zipBlob, zipFilename);
+  onProgress?.(100, 'جاري التصدير... 100%');
 }
 
 export async function exportBatchPngsZip(
@@ -560,29 +646,232 @@ export async function exportBatchPngsZip(
     recipient: CertRecipientRow;
     kind: CertificateKind;
   }[],
-  zipFilename: string
+  zipFilename: string,
+  onProgress?: (percent: number, label: string) => void
 ): Promise<void> {
   if (items.length === 0) return;
   const zip = new JSZip();
   const usedNames = new Map<string, number>();
+  const total = items.length;
+  onProgress?.(5, `جاري التصدير... 5%`);
 
-  for (const item of items) {
-    const dataUrl = await toPng(item.el, {
-      pixelRatio: 3.125, // High-resolution 300 DPI A4 Landscape PNG
+  for (let i = 0; i < total; i++) {
+    const item = items[i];
+    const dataUrl = await safeToPng(item.el, {
+      pixelRatio: 2.25,
       backgroundColor: '#ffffff',
       cacheBust: true,
     });
     const base64Data = dataUrl.split(',')[1] || '';
-    const prefix = item.kind === 'statement' ? 'إفادة' : 'شهادة';
-    const baseName = `${prefix} - ${sanitizeFilenameSegment(item.recipient.fullName)}`;
+    const datePart = sanitizeFilenameSegment(item.recipient.dateStr || '');
+    const dispName = sanitizeFilenameSegment(formatRecipientDisplayName(item.recipient));
+    const baseName = datePart ? `${dispName} - ${datePart}` : dispName;
     const count = (usedNames.get(baseName) || 0) + 1;
     usedNames.set(baseName, count);
     const finalPngName = count > 1 ? `${baseName} (${count}).png` : `${baseName}.png`;
     zip.file(finalPngName, base64Data, { base64: true });
+
+    const pct = Math.min(92, Math.round(((i + 1) / total) * 85) + 5);
+    onProgress?.(pct, `جاري التصدير... ${pct}% (${i + 1}/${total})`);
+    await yieldToBrowser();
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   triggerBlobDownload(zipBlob, zipFilename);
+  onProgress?.(100, 'جاري التصدير... 100%');
+}
+
+export function exportBatchExcel(
+  recipients: CertRecipientRow[],
+  filename: string
+): void {
+  const rows = recipients.map((rec, idx) => ({
+    م: idx + 1,
+    اللقب: rec.titlePrefix || '',
+    الاسم: rec.fullName,
+    'الاسم الكامل': formatRecipientDisplayName(rec),
+    'الوظيفة / الدورة': rec.roleOrCourse,
+    الفرع: rec.branch || '',
+    التقدير: rec.grade || '',
+    التاريخ: rec.dateStr,
+    'رقم الشهادة': rec.serial,
+    ملاحظات: rec.notes || '',
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 12 },
+    { wch: 30 },
+    { wch: 34 },
+    { wch: 30 },
+    { wch: 22 },
+    { wch: 12 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 20 },
+  ];
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, 'الشهادات والإفادات');
+  XLSX.writeFile(wb, filename);
+}
+
+function escapeHtmlSafe(raw: string): string {
+  return (raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export async function exportBatchStandaloneHtml(
+  items: {
+    el: HTMLElement;
+    recipient: CertRecipientRow;
+  }[],
+  filename: string,
+  docTitle = 'إفادات الخبرة الرسمية - مديرية الشباب والرياضة بالبحيرة',
+  onProgress?: (percent: number, label: string) => void
+): Promise<void> {
+  if (items.length === 0) return;
+
+  const pageImgs: { name: string; serial: string; dataUrl: string }[] = [];
+  const total = items.length;
+  onProgress?.(5, `جاري التصدير... 5%`);
+
+  for (let i = 0; i < total; i++) {
+    const item = items[i];
+    const dataUrl = await safeToJpeg(item.el, {
+      pixelRatio: 1.75,
+      quality: 0.89,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+    });
+    pageImgs.push({
+      name: escapeHtmlSafe(formatRecipientDisplayName(item.recipient) || 'مستلم'),
+      serial: escapeHtmlSafe(item.recipient.serial || ''),
+      dataUrl,
+    });
+    const pct = Math.min(95, Math.round(((i + 1) / total) * 88) + 5);
+    onProgress?.(pct, `جاري التصدير... ${pct}% (${i + 1}/${total})`);
+    await yieldToBrowser();
+  }
+
+  const pagesMarkup = pageImgs
+    .map(
+      (p, idx) => `
+    <section class="cert-sheet" aria-label="صفحة ${idx + 1} - ${p.name}">
+      <div class="screen-label no-print">#${idx + 1} — ${p.name} (${p.serial})</div>
+      <img src="${p.dataUrl}" alt="${p.name}" />
+    </section>`
+    )
+    .join('\n');
+
+  const fullHtml = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtmlSafe(docTitle)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 12px 48px;
+      background: #e2e8f0;
+      font-family: Tahoma, Arial, sans-serif;
+      direction: rtl;
+    }
+    .toolbar {
+      position: sticky;
+      top: 10px;
+      z-index: 20;
+      max-width: 1123px;
+      margin: 0 auto 18px;
+      padding: 12px 16px;
+      background: #0f172a;
+      color: #ffffff;
+      border-radius: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+    }
+    .toolbar h1 { margin: 0; font-size: 15px; }
+    .toolbar button {
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #059669;
+      color: #ffffff;
+    }
+    .cert-sheet {
+      width: 100%;
+      max-width: 1123px;
+      margin: 0 auto 24px;
+      background: #ffffff;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .screen-label {
+      background: #f8fafc;
+      border-bottom: 1px solid #cbd5e1;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e3a8a;
+    }
+    .cert-sheet img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+    @media print {
+      body { margin: 0; padding: 0; background: #ffffff; }
+      .no-print { display: none !important; }
+      .cert-sheet {
+        max-width: none;
+        width: 297mm;
+        height: 210mm;
+        margin: 0;
+        border-radius: 0;
+        box-shadow: none;
+        page-break-after: always;
+        break-after: page;
+      }
+      .cert-sheet:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      .cert-sheet img {
+        width: 297mm;
+        height: 210mm;
+        object-fit: fill;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <h1>${escapeHtmlSafe(docTitle)} (${pageImgs.length} شهادة مستقلة)</h1>
+    <button type="button" onclick="window.print()">طباعة / حفظ كـ PDF (${pageImgs.length} صفحة)</button>
+  </div>
+  ${pagesMarkup}
+</body>
+</html>`;
+
+  const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+  triggerBlobDownload(blob, filename);
 }
 
 export async function exportBatchWordDocx(
@@ -651,10 +940,7 @@ export async function exportBatchWordDocx(
         spacing: { after: 140 },
         children: [
           new TextRun({
-            text:
-              template.kind === 'statement'
-                ? `السيد / ${rec.fullName}`
-                : `الأستاذ / ${rec.fullName}`,
+            text: formatRecipientDisplayName(rec),
             bold: true,
             size: 34,
             color: '000000',

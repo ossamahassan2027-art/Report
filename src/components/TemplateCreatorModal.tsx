@@ -5,7 +5,9 @@ import {
   Crop,
   ImagePlus,
   Palette,
+  RotateCcw,
   Scissors,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { OFFICIAL_BEHEIRA_STATEMENT_TEMPLATE } from '../data/certificateTemplates';
@@ -13,6 +15,7 @@ import {
   CertificateKind,
   CertificateTemplateDef,
 } from '../types/certificates';
+import { SmartImageEnhancerModal } from './SmartImageEnhancerModal';
 
 interface TemplateCreatorModalProps {
   isOpen: boolean;
@@ -37,6 +40,8 @@ export const TemplateCreatorModal: React.FC<TemplateCreatorModalProps> = ({
     OFFICIAL_BEHEIRA_STATEMENT_TEMPLATE.id
   );
   const [uploadedBgUrl, setUploadedBgUrl] = useState<string>('');
+  const [originalUploadedBgUrl, setOriginalUploadedBgUrl] = useState<string>('');
+  const [bgEnhancerOpen, setBgEnhancerOpen] = useState<boolean>(false);
   const [useBgAsCanvas, setUseBgAsCanvas] = useState<boolean>(false);
 
   // Interactive cropper to extract Right Logo / Left Logo / Stamp from uploaded template photo
@@ -64,6 +69,7 @@ export const TemplateCreatorModal: React.FC<TemplateCreatorModalProps> = ({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setUploadedBgUrl(reader.result);
+        setOriginalUploadedBgUrl('');
         setUseBgAsCanvas(true);
         setErrorMsg('');
       }
@@ -365,8 +371,29 @@ export const TemplateCreatorModal: React.FC<TemplateCreatorModalProps> = ({
                     )}
                   </div>
 
-                  {/* Quick Crop Buttons */}
+                  {/* Quick Crop + Smart Local Image Enhancer Buttons */}
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBgEnhancerOpen(true)}
+                      className="px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>✨ تحسين ذكي لصورة القالب</span>
+                    </button>
+                    {originalUploadedBgUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedBgUrl(originalUploadedBgUrl);
+                          setOriginalUploadedBgUrl('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F59E0B] text-[#92400E] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>استعادة الأصل</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -571,6 +598,28 @@ export const TemplateCreatorModal: React.FC<TemplateCreatorModalProps> = ({
           </button>
         </div>
       </div>
+
+      <SmartImageEnhancerModal
+        open={bgEnhancerOpen && Boolean(uploadedBgUrl)}
+        target={
+          uploadedBgUrl
+            ? {
+                label: 'صورة القالب المرفوعة',
+                currentDataUrl: uploadedBgUrl,
+                originalDataUrl: originalUploadedBgUrl || undefined,
+              }
+            : null
+        }
+        onClose={() => setBgEnhancerOpen(false)}
+        onSaveEnhanced={(enhancedDataUrl, preservedOriginal) => {
+          setUploadedBgUrl(enhancedDataUrl);
+          setOriginalUploadedBgUrl(preservedOriginal);
+        }}
+        onRestoreOriginal={(orig) => {
+          setUploadedBgUrl(orig);
+          setOriginalUploadedBgUrl('');
+        }}
+      />
     </div>
   );
 };

@@ -137,6 +137,7 @@ export interface CertificateTemplateDef {
 export interface CertRecipientRow {
   id: string;
   serial: string;
+  titlePrefix?: string; // اللقب مثل: د / أ / م / أستاذ / أستاذة (اختياري)
   fullName: string;
   roleOrCourse: string;
   branch?: string;
@@ -150,6 +151,25 @@ export interface CertRecipientRow {
   perCardCoreBlocksOverride?: Partial<Record<CoreElementKey, CoreBlockStyleOverride>>;
   perCardTitleOverride?: string;
   perCardIntroOverride?: string;
+}
+
+export interface ImportedLogosConfig {
+  rightLogoDataUrl: string;
+  leftLogoDataUrl: string;
+  rightLogoOriginalUrl?: string;
+  leftLogoOriginalUrl?: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceAttachmentItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  kind: 'pdf' | 'image' | 'word' | 'excel' | 'other';
+  dataUrl: string;
+  originalDataUrl?: string;
 }
 
 export interface CertBatchRegistryEntry {

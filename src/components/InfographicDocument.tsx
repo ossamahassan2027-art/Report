@@ -12,7 +12,7 @@ import {
   EditTargetDescriptor,
 } from '../types/clickEdit';
 import { LightThemeDefinition, ReportExtras } from '../types/studio';
-import { CenterEmblem, CenterOfficialStamp } from './CenterEmblem';
+import { CenterOfficialStamp } from './CenterEmblem';
 import { EditableBlock } from './EditableBlock';
 import { ReportExtrasRenderer } from './ReportExtrasRenderer';
 
@@ -28,6 +28,8 @@ interface InfographicDocumentProps {
   infographicRef?: React.RefObject<HTMLDivElement | null>;
   clickEditEnabled?: boolean;
   onSelectBlock?: (target: EditTargetDescriptor) => void;
+  importedRightLogoUrl?: string;
+  importedLeftLogoUrl?: string;
 }
 
 export const InfographicDocument: React.FC<InfographicDocumentProps> = ({
@@ -42,6 +44,8 @@ export const InfographicDocument: React.FC<InfographicDocumentProps> = ({
   infographicRef,
   clickEditEnabled = false,
   onSelectBlock,
+  importedRightLogoUrl,
+  importedLeftLogoUrl,
 }) => {
   const stylesMap = extras?.blockStyles || {};
   const sectionOrder = extras?.sectionOrder?.length
@@ -127,9 +131,15 @@ export const InfographicDocument: React.FC<InfographicDocumentProps> = ({
           >
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div className="bg-white/95 p-1.5 rounded-sm shrink-0">
-                  <CenterEmblem color={theme.primary} accent={theme.secondary} size={46} />
-                </div>
+                {importedRightLogoUrl && (
+                  <div className="bg-white/95 p-1.5 rounded-sm shrink-0">
+                    <img
+                      src={importedRightLogoUrl}
+                      alt="الشعار الأيمن"
+                      className="w-[46px] h-[46px] object-contain"
+                    />
+                  </div>
+                )}
                 <div>
                   <EditableBlock
                     as="div"
@@ -167,12 +177,23 @@ export const InfographicDocument: React.FC<InfographicDocumentProps> = ({
                 </div>
               </div>
 
-              <div className="text-[10.5px] text-white/90 tabular-nums-ar shrink-0 text-end">
-                <div>{data.referenceNumber}</div>
-                <div className="mt-0.5">{data.reportDate}</div>
-                <div dir="ltr" className="mt-0.5 font-semibold">
-                  {data.phone}
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="text-[10.5px] text-white/90 tabular-nums-ar shrink-0 text-end">
+                  <div>{data.referenceNumber}</div>
+                  <div className="mt-0.5">{data.reportDate}</div>
+                  <div dir="ltr" className="mt-0.5 font-semibold">
+                    {data.phone}
+                  </div>
                 </div>
+                {importedLeftLogoUrl && (
+                  <div className="bg-white/95 p-1.5 rounded-sm shrink-0">
+                    <img
+                      src={importedLeftLogoUrl}
+                      alt="الشعار الأيسر"
+                      className="w-[46px] h-[46px] object-contain"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

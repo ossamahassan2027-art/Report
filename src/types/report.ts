@@ -60,6 +60,21 @@ export interface ReportData {
   professionalTitle: string;
   signCenterName: string;
   signDate: string;
+
+  // Additive per-project workflow metadata (scoped per project, optional)
+  childTitlePrefix?: string;
+  embeddedPhotoUrl?: string;
+  signatureText?: string;
+  signatureDataUrl?: string;
+  projectWorkflowMeta?: {
+    projectType: 'certificate' | 'report' | 'evaluation' | 'form';
+    templateMode: 'fixed' | 'smart' | 'custom';
+    showTitlePrefix: boolean;
+    logosMode: 'imported' | 'none' | 'import-new';
+    linguisticAudit: boolean;
+    designMode: 'fixed' | 'smart-suggested';
+    preferredExport: 'pdf' | 'word' | 'excel' | 'png' | 'jpg';
+  };
 }
 
 export const DEFAULT_SECTION_VISIBILITY: SectionVisibility = {

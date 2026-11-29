@@ -58,7 +58,12 @@ export type EditTargetKind =
   | 'evaluation'
   | 'summary'
   | 'behavior'
-  | 'header-meta';
+  | 'header-meta'
+  | 'title-prefix'
+  | 'role'
+  | 'date'
+  | 'signature'
+  | 'image';
 
 export type EditListKind =
   | 'envNegativePoints'
@@ -68,6 +73,15 @@ export type EditListKind =
   | 'charts'
   | 'tables'
   | 'evaluations';
+
+export interface EditAnchorRect {
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
 
 export interface EditTargetDescriptor {
   blockId: string;
@@ -83,6 +97,8 @@ export interface EditTargetDescriptor {
   tableData?: CustomTableItem;
   planGoalData?: PlanGoalItem;
   evalData?: EvaluationFormEntry;
+  anchorRect?: EditAnchorRect;
+  imageDataUrl?: string;
 }
 
 export interface ReportHistorySnapshot {
